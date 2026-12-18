@@ -1,4 +1,5 @@
-import { projects } from './projects';
+import { careerSummary, experiences, formatPeriod, profile, socialLinks } from './profile';
+import { getProjectLinks, projects } from './projects';
 
 export interface FileSystemNode {
   type: 'file' | 'directory';
@@ -7,69 +8,38 @@ export interface FileSystemNode {
   children?: Record<string, FileSystemNode>;
 }
 
+const roleList = experiences.map(job => [
+  `${job.company} — ${job.role} (${formatPeriod(job)})`,
+  ...(job.location ? [`  ${job.location}`] : []),
+  ...job.bullets.map(bullet => '  - ' + wrapText(bullet, 66).join('\n    ')),
+].join('\n')).join('\n\n');
+
+const contactLinks = [
+  `Email:     ${profile.email}`,
+  ...socialLinks.map(({ label, href }) => `${(label + ':').padEnd(11)}${href}`),
+].join('\n');
+
 const experienceContent = `┌─────────────────────────────────────────────────────────────┐
 │                     EXPERIENCE LOG                          │
 └─────────────────────────────────────────────────────────────┘
 
-[2026-06 -> present] Sendbird
-  Role: AI Engineer (Internship)
-  Location: San Mateo, California, United States
-  - Building agentic AI workflows with LangChain.
-  - Backend engineering in Python.
-
-[2025-09 -> 2026-05] Royal Bank of Canada
-  Role: Quantitative Developer (Internship)
-  - Migrated legacy MATLAB factor-scoring pipeline to Python/PySpark
-    on Databricks, cutting single-factor backfills from 3.25 hours to
-    under 1 minute for a 250x+ speedup across 30+ years of financial
-    time-series data.
-
-  - Owned Python POC rebuild of legacy MATLAB batch preprocessing
-    pipeline, preserving backward-compatible file outputs while adding
-    caching and multithreading to make daily runs more reliable and
-    15-20x faster.
-
-  - Built regression validation framework across golden datasets, 26
-    intermediate calculation columns, 150 factor-region combinations,
-    and 500M+ score rows, giving the team confidence to replace the
-    legacy MATLAB pipeline.
-
-  - Built Parquet/Delta migration pipeline centralizing 3.1B+ rows of
-    legacy research data from proprietary MATLAB/NAS formats into
-    Databricks volumes and governed Delta tables for faster querying.
-
-[2025-01 -> 2025-03] Quantico Research
-  Role: Software Engineer
-  - Provisioned Terraform-managed AWS infrastructure for data ingestion,
-    embedding storage, and investment-factor generation.
-  - Built Python/NumPy risk-signal pipelines and automated walk-forward
-    validation and stress testing with Pytest inside CI.
-
-[2025-06 -> present] UBC Science Undergraduate Society
-  Role: Frontend Developer
-  - Built production Next.js/TypeScript pages and reusable components
-    for student-facing workflows, room bookings, clubs, and events.
-
-[2025-05 -> present] UBC Actuarial Science Club
-  Role: Frontend Engineer
-  - Led the club website build and shipped event/member surfaces in
-    Next.js, React, and Tailwind CSS.
+${roleList}
 `;
 
 const aboutContent = `┌─────────────────────────────────────────────────────────────┐
 │                      ABOUT OWEN                             │
 └─────────────────────────────────────────────────────────────┘
 
-Name:       Owen Fisher
-Role:       Backend & Infrastructure Engineer
-Location:   Vancouver, BC, Canada
-Education:  UBC Computer Science, Class of 2027
+Name:       ${profile.name}
+Role:       ${profile.role}
+Location:   ${profile.location}
+Education:  ${profile.education}
 
-I build backend systems that hold up in production, and I ship
-products fast when the clock is running. AI engineering intern at
-Sendbird, previously a quant developer at RBC, and 3x hackathon
-1st place (nwHacks 2026, HackTech 2026 YC track, Cursor AI
-Hackathon).
+${wrapText(profile.introduction, 64).join('\n')}
+${wrapText(careerSummary, 64).join('\n')}
+
+Hackathon wins: nwHacks 2026, the HackTech 2026 YC track,
+and the Cursor AI Hackathon.
 
 Right now I'm going deeper on real-time ML systems, stream
 processing, and AI agents that are safe to leave running.
@@ -82,9 +52,7 @@ Skills:
 └── Focus: Real-time ML systems, stream processing, AI agents
 
 Contact:
-├── Email: owenfisher46@gmail.com
-├── GitHub: github.com/obro79
-└── LinkedIn: linkedin.com/in/fisherowen
+${contactLinks}
 `;
 
 const skillsContent = `┌─────────────────────────────────────────────────────────────┐
@@ -109,14 +77,9 @@ const contactContent = `┌─────────────────�
 │                       CONTACT                               │
 └─────────────────────────────────────────────────────────────┘
 
-Open to backend, infrastructure, real-time ML, and AI-agent roles,
-and always happy to talk with founders building in those spaces.
+${wrapText(profile.contact, 64).join('\n')}
 
-Email:    owenfisher46@gmail.com
-GitHub:   github.com/obro79
-LinkedIn: linkedin.com/in/fisherowen
-Devpost:  devpost.com/obro79
-Medium:   medium.com/@owenfisher46
+${contactLinks}
 
 Run 'mailto' to open an email client.
 `;
@@ -130,56 +93,20 @@ EDUCATION
   B.Sc. Computer Science, Minor in Mathematics      Expected May 2027
 
 EXPERIENCE
-  Sendbird — AI Engineer (Internship)               Jun 2026 - Present
-    Building agentic AI workflows with LangChain and backend systems
-    in Python. San Mateo, California.
-
-  Royal Bank of Canada — Quantitative Developer     Sep 2025 - May 2026
-    (Internship). Migrated MATLAB factor-scoring to Python/PySpark on Databricks,
-    reducing single-factor backfills from 3.25 hours to under 1 minute
-    for a 250x+ speedup across 30+ years of financial time-series data.
-
-    Rebuilt legacy MATLAB batch preprocessing in Python with
-    backward-compatible file outputs, caching, and multithreading for
-    15-20x faster daily runs.
-
-    Built regression validation across golden datasets, 26 intermediate
-    columns, 150 factor-region combinations, and 500M+ score rows.
-
-    Built Parquet/Delta migration pipeline centralizing 3.1B+ rows from
-    proprietary MATLAB/NAS formats into Databricks volumes and governed
-    Delta tables.
-
-  Quantico Research — Software Engineer             Jan 2025 - Mar 2025
-    - Provisioned Terraform-managed AWS infrastructure for data ingestion,
-      embedding storage, and investment-factor generation.
-    - Built Python/NumPy risk-signal pipelines and automated walk-forward
-      validation and stress testing with Pytest inside CI.
-
-  UBC Science Undergraduate Society — Frontend Dev  Jun 2025 - Present
-    - Built production Next.js/TypeScript pages and reusable components
-      for student-facing workflows, room bookings, clubs, and events.
-
-  UBC Actuarial Science Club — Frontend Engineer    May 2025 - Present
-    - Led the club website build and shipped event/member surfaces in
-      Next.js, React, and Tailwind CSS.
+${roleList}
 
 HACKATHON WINS
-  nwHacks 2026         1st Overall                  Rehabify
-  HackTech 2026        1st YC track, 3rd Sideshift  Recruit
-  Cursor AI Hackathon  1st Overall, 1st Clustly     MaintainerOS
+${projects.filter(project => project.award).map(project => `  ${project.title}: ${project.award}`).join('\n')}
 
 SELECTED PROJECTS
-${projects.map((project) => `  ${project.title.padEnd(14)}${project.description.slice(0, 52)}`).join('\n')}
+${projects.map(project => `  ${project.title} — ${project.role}`).join('\n')}
 
 SKILLS
   Python, TypeScript, Java, C++, SQL, Bash
   FastAPI, Kafka, PostgreSQL, Redis, PySpark, Docker, AWS, Terraform
 
 LINKS
-  GitHub:    https://github.com/obro79
-  LinkedIn:  https://linkedin.com/in/fisherowen
-  Email:     owenfisher46@gmail.com
+${contactLinks}
 `;
 
 function wrapText(text: string, maxWidth: number): string[] {
@@ -200,63 +127,44 @@ function wrapText(text: string, maxWidth: number): string[] {
   return lines;
 }
 
-function truncate(text: string, maxLen: number): string {
-  return text.length > maxLen ? text.slice(0, maxLen - 3) + '...' : text;
-}
-
-const BOX_WIDTH = 58;
-
 const projectFiles: Record<string, FileSystemNode> = {};
 const projectDirs: Record<string, FileSystemNode> = {};
 
 projects.forEach(project => {
-  const links = [];
-  if (project.links.github) links.push(`GitHub:   ${project.links.github}`);
-  if (project.links.demo) links.push(`Demo:     ${project.links.demo}`);
-  if (project.links.devpost) links.push(`Devpost:  ${project.links.devpost}`);
-  if (project.links.video) links.push(`Video:    ${project.links.video}`);
-  if (project.links.docs) links.push(`Docs:     ${project.links.docs}`);
-  if (project.stackblitz) links.push(`Sandbox:  code ${project.id}`);
-  if (project.terminalDemo) links.push(`Demo:     ${project.terminalDemo}`);
+  const links = getProjectLinks(project).map(({ label, href }) => `${label}: ${href}`);
+  if (project.stackblitz) links.push(`Sandbox: code ${project.id}`);
+  if (project.terminalDemo) links.push(`Demo: ${project.terminalDemo}`);
 
-  const border = '─'.repeat(BOX_WIDTH);
-  const descLines = wrapText(project.description, BOX_WIDTH - 2);
-  const stackLines = wrapText(project.stack.join(', '), BOX_WIDTH - 9);
-  const metricLines = project.metrics.flatMap(metric => wrapText(`- ${metric}`, BOX_WIDTH - 2));
-  const previewLines = project.preview.flatMap(line => wrapText(`> ${line}`, BOX_WIDTH - 2));
+  // URLs must stay intact for the terminal's link detector, even on narrow screens.
+  const width = 56;
+  const border = '─'.repeat(width + 2);
+  const fields = [
+    [project.title],
+    [`Role: ${project.role}`, `Year: ${project.year}`, ...(project.award ? [`Award: ${project.award}`] : []),
+      `Tags: ${project.categories.join(', ')}`],
+    [project.description],
+    ['Stack:', project.stack.join(', ')],
+    ['Proof / metrics:', ...project.metrics.map(metric => `- ${metric}`)],
+    project.preview.map(line => `> ${line}`),
+  ];
+  const sections = fields.map(lines => lines
+    .flatMap(line => wrapText(line, width))
+    .map(line => `│ ${line.padEnd(width)} │`)
+    .join('\n'));
+  const readmeContent = [
+    `┌${border}┐`,
+    sections.join(`\n├${border}┤\n`),
+    `└${border}┘`,
+    'Links and actions:',
+    ...links,
+  ].join('\n');
 
-  const readmeContent = `┌${border}┐
-│ ${truncate(project.title, BOX_WIDTH - 2).padEnd(BOX_WIDTH - 2)} │
-├${border}┤
-│ ${`Role: ${project.role}`.padEnd(BOX_WIDTH - 2)} │
-│ ${`Year: ${project.year}`.padEnd(BOX_WIDTH - 2)} │
-${project.award ? `│ ${truncate(`Award: ${project.award}`, BOX_WIDTH - 2).padEnd(BOX_WIDTH - 2)} │
-` : ''}│ ${`Tags: ${project.categories.join(', ')}`.padEnd(BOX_WIDTH - 2)} │
-├${border}┤
-${descLines.map(line => `│ ${line.padEnd(BOX_WIDTH - 2)} │`).join('\n')}
-├${border}┤
-│ ${'Stack:'.padEnd(BOX_WIDTH - 2)} │
-${stackLines.map(line => `│ ${line.padEnd(BOX_WIDTH - 2)} │`).join('\n')}
-├${border}┤
-│ ${'Proof / metrics:'.padEnd(BOX_WIDTH - 2)} │
-${metricLines.map(line => `│ ${line.padEnd(BOX_WIDTH - 2)} │`).join('\n')}
-├${border}┤
-${previewLines.map(line => `│ ${line.padEnd(BOX_WIDTH - 2)} │`).join('\n')}
-├${border}┤
-│ ${'Links and actions:'.padEnd(BOX_WIDTH - 2)} │
-${links.map(link => `│ ${truncate(link, BOX_WIDTH - 2).padEnd(BOX_WIDTH - 2)} │`).join('\n')}
-└${border}┘`;
-
-  const packageJsonContent = `{
-  "name": "${project.id}",
-  "version": "1.0.0",
-  "description": "${project.description.slice(0, 80)}...",
-  "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start"
-  }
-}`;
+  const packageJsonContent = JSON.stringify({
+    name: project.id,
+    version: '1.0.0',
+    description: project.description,
+    scripts: { dev: 'next dev', build: 'next build', start: 'next start' }
+  }, null, 2);
 
   projectFiles[project.slug] = {
     type: 'file',
@@ -330,7 +238,7 @@ export const fileSystem: FileSystemNode = {
 
 export function resolvePath(path: string, currentDir: string[]): string[] {
   const parts = path.split('/').filter(p => p !== '');
-  let result = [...currentDir];
+  let result = path.startsWith('/') ? [] : [...currentDir];
 
   for (const part of parts) {
     if (part === '..') {
@@ -354,11 +262,8 @@ export function getNode(path: string[]): FileSystemNode | null {
     if (node.type !== 'directory' || !node.children) {
       return null;
     }
-    const child = node.children[part];
-    if (!child) {
-      return null;
-    }
-    node = child;
+    if (!Object.hasOwn(node.children, part)) return null;
+    node = node.children[part];
   }
 
   return node;

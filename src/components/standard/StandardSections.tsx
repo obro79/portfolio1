@@ -1,6 +1,11 @@
-import { useState } from 'react';
-import { Project, projectCategories, projects } from '../../data/projects';
+import { useEffect, useRef, useState } from 'react';
+import SectionHeader from '../SectionHeader';
+import Icon from '../Icon';
+import ModeToggle, { ModeToggleProps } from '../ModeToggle';
+import { getProjectLinks, Project, projectCategories, ProjectFilter } from '../../data/projects';
+import { experiences, formatPeriod, latestRole, profile, socialLinks } from '../../data/profile';
 import ProjectVisual from './ProjectVisual';
+import Vancouver from './Vancouver';
 
 const NAV_LINKS = [
   { href: '#about', label: 'about' },
@@ -10,192 +15,161 @@ const NAV_LINKS = [
   { href: '#contact', label: 'contact' },
 ] as const;
 
-function smoothScrollTo(e: React.MouseEvent<HTMLAnchorElement>) {
-  e.preventDefault();
-  const targetId = e.currentTarget.getAttribute('href');
-  if (!targetId) return;
-  const target = document.querySelector(targetId);
-  if (!target) return;
-  const header = document.querySelector('.site-header') as HTMLElement | null;
-  const headerHeight = header?.offsetHeight ?? 0;
-  const offset = target.getBoundingClientRect().top + window.scrollY - headerHeight - 12;
-  window.scrollTo({ top: offset, behavior: 'smooth' });
-}
-
-const ASCII_NAME = `
- ██████╗ ██╗    ██╗███████╗███╗   ██╗    ███████╗██╗███████╗██╗  ██╗███████╗██████╗
-██╔═══██╗██║    ██║██╔════╝████╗  ██║    ██╔════╝██║██╔════╝██║  ██║██╔════╝██╔══██╗
-██║   ██║██║ █╗ ██║█████╗  ██╔██╗ ██║    █████╗  ██║███████╗███████║█████╗  ██████╔╝
-██║   ██║██║███╗██║██╔══╝  ██║╚██╗██║    ██╔══╝  ██║╚════██║██╔══██║██╔══╝  ██╔══██╗
-╚██████╔╝╚███╔███╔╝███████╗██║ ╚████║    ██║     ██║███████║██║  ██║███████╗██║  ██║
- ╚═════╝  ╚══╝╚══╝ ╚══════╝╚═╝  ╚═══╝    ╚═╝     ╚═╝╚══════╝╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝
-`;
-
 const HERO_META = [
-  { key: 'now', value: 'AI Engineer intern @ Sendbird' },
-  { key: 'before', value: 'Quant Developer intern @ RBC (250x faster factor backfills)' },
-  { key: 'wins', value: '1st nwHacks 2026 · 1st YC track, HackTech 2026 · 1st Cursor AI Hackathon' },
+  { key: 'latest', value: `${latestRole.role} @ ${latestRole.company}` },
+  { key: 'before', value: <>AI Engineer @ Sendbird · <span>Quant Developer @ RBC</span></> },
+  { key: 'wins', value: <>1st nwHacks 2026 · 1st YC track, HackTech 2026 · <span>1st Cursor AI Hackathon</span></> },
   { key: 'focus', value: 'real-time ML systems, stream processing, AI agents' },
+  { key: 'education', value: profile.education },
   { key: 'stack', value: 'Python, FastAPI, Kafka, Postgres, Redis, PySpark, AWS' },
-  { key: 'education', value: 'UBC Computer Science, Class of 2027' },
-  { key: 'location', value: 'Vancouver, BC, Canada' },
 ] as const;
 
-type Experience = {
-  period: string;
-  company: string;
-  role: string;
-  logo?: string;
-  location?: string;
-  description?: string;
-  bullets?: string[];
-};
-
-const experiences: Experience[] = [
-  {
-    period: 'Jun. 2026 — Present',
-    company: 'Sendbird',
-    logo: '/companies/sendbird.png',
-    role: 'AI Engineer · Internship',
-    location: 'San Mateo, California, United States',
-    bullets: [
-      'Building agentic AI workflows with LangChain.',
-      'Backend engineering in Python.'
-    ]
-  },
-  {
-    period: 'Sep. 2025 — May 2026',
-    company: 'Royal Bank of Canada',
-    logo: '/companies/rbc.svg',
-    role: 'Quantitative Developer · Internship',
-    bullets: [
-      'Migrated legacy MATLAB factor-scoring pipeline to Python/PySpark on Databricks, cutting single-factor backfills from 3.25 hours to under 1 minute for a 250x+ speedup across 30+ years of financial time-series data.',
-      'Owned Python POC rebuild of legacy MATLAB batch preprocessing pipeline, preserving backward-compatible file outputs while adding caching and multithreading to make daily runs more reliable and 15-20x faster.',
-      'Built regression validation framework across golden datasets, 26 intermediate calculation columns, 150 factor-region combinations, and 500M+ score rows, giving the team confidence to replace the legacy MATLAB pipeline.',
-      'Built Parquet/Delta migration pipeline centralizing 3.1B+ rows of legacy research data from proprietary MATLAB/NAS formats into Databricks volumes and governed Delta tables for faster querying.'
-    ]
-  },
-  {
-    period: 'June 2025 — Present',
-    company: 'UBC Science Undergraduate Society',
-    role: 'Frontend Developer',
-    bullets: [
-      'Built production Next.js/TypeScript pages and reusable components for student-facing workflows, room bookings, clubs, and events.'
-    ]
-  },
-  {
-    period: 'May 2025 — Present',
-    company: 'UBC Actuarial Science Club',
-    role: 'Frontend Engineer',
-    bullets: [
-      'Led the club website build and shipped event/member surfaces in Next.js, React, and Tailwind CSS.'
-    ]
-  },
-  {
-    period: 'Jan. 2025 — Mar. 2025',
-    company: 'Quantico Research',
-    role: 'Software Engineer',
-    bullets: [
-      'Provisioned Terraform-managed AWS infrastructure for data ingestion, embedding storage, and investment-factor generation.',
-      'Built Python/NumPy risk-signal pipelines and automated walk-forward validation and stress testing with Pytest inside CI.'
-    ]
-  }
-];
-
-
-type FilterType = typeof projectCategories[number];
-
 interface ProjectsSectionProps {
-  filter: FilterType;
+  filter: ProjectFilter;
   filteredProjects: Project[];
   selectedProject: Project;
-  onFilterChange: (filter: FilterType) => void;
+  onFilterChange: (filter: ProjectFilter) => void;
   onProjectSelect: (projectId: string) => void;
   onOpenSandbox: (project: Project) => void;
   onTerminalDemo?: (command: string) => void;
 }
 
+export type CopyState = 'idle' | 'copied' | 'error';
+
 interface ContactSectionProps {
-  copied: boolean;
+  copyState: CopyState;
   onCopyEmail: () => void;
 }
 
-export function SiteHeader() {
+export function SiteHeader({ mode, onModeChange }: ModeToggleProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [current, setCurrent] = useState<string>('#about');
+  const menu = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
 
-  const handleNavClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    smoothScrollTo(e);
-    setMenuOpen(false);
-  };
+  useEffect(() => {
+    if (mode !== 'standard') return;
+    const sections = NAV_LINKS.map(({ href }) => document.querySelector(href));
+    const header = menu.current?.closest('header');
+    const update = () => {
+      const trigger = (header?.offsetHeight ?? 0) + 32;
+      const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+      const index = sections.filter(section => section && section.getBoundingClientRect().top <= trigger).length - 1;
+      setCurrent(atBottom ? '#contact' : NAV_LINKS[Math.max(0, index)].href);
+    };
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    return () => {
+      window.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }, [mode]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const dismiss = (event: Event) => {
+      if (!menu.current?.contains(event.target as Node)) setMenuOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+        toggle.current?.focus();
+      }
+    };
+    const closeOnResize = () => {
+      if (!toggle.current?.offsetWidth) setMenuOpen(false);
+    };
+    window.addEventListener('resize', closeOnResize);
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    document.addEventListener('keydown', escape);
+    return () => {
+      window.removeEventListener('resize', closeOnResize);
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [menuOpen]);
 
   return (
     <header className="site-header">
-      <div className="container">
-        <div className="header-content">
-          <a href="#about" className="logo" onClick={handleNavClick}>owen_fisher</a>
-          <nav className="site-nav" aria-label="Primary">
-            <ul id="site-nav-menu" className={`nav-links ${menuOpen ? 'is-open' : ''}`}>
-              {NAV_LINKS.map((link) => (
-                <li key={link.href}>
-                  <a href={link.href} onClick={handleNavClick}>{link.label}</a>
-                </li>
-              ))}
-            </ul>
+      <div className="container header-content">
+        <a href="#about" className="logo" onClick={() => { setMenuOpen(false); onModeChange('standard'); }}>
+          <Icon name="terminal" size={21} />owen_fisher
+        </a>
+        {mode === 'standard' && (
+          <nav className="site-nav" aria-label="Primary" ref={menu}>
             <button
-              type="button"
-              className={`mobile-nav-toggle ${menuOpen ? 'is-open' : ''}`}
+              className="mobile-nav-toggle"
+              ref={toggle}
               aria-expanded={menuOpen}
               aria-controls="site-nav-menu"
               aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-              onClick={() => setMenuOpen((open) => !open)}
+              onClick={() => setMenuOpen(open => !open)}
             >
-              <span />
-              <span />
-              <span />
+              <Icon name={menuOpen ? 'close' : 'menu'} size={22} />
             </button>
+            <ul id="site-nav-menu" className={`nav-links ${menuOpen ? 'is-open' : ''}`}>
+              {NAV_LINKS.map(link => (
+                <li key={link.href}>
+                  <a href={link.href} aria-current={current === link.href ? 'location' : undefined}
+                    onClick={() => setMenuOpen(false)}>{link.label}</a>
+                </li>
+              ))}
+            </ul>
           </nav>
-        </div>
+        )}
+        <ModeToggle mode={mode} onModeChange={value => { setMenuOpen(false); onModeChange(value); }} />
       </div>
     </header>
   );
 }
 
-interface HeroSectionProps {
-  onTryTerminal?: () => void;
-}
-
-export function HeroSection({ onTryTerminal }: HeroSectionProps) {
+export function HeroSection({ onTryTerminal }: { onTryTerminal?: () => void }) {
   return (
     <section className="hero" id="about">
       <div className="container">
-        <div className="hero-content">
-          <pre className="hero-ascii">{ASCII_NAME}</pre>
-          <p className="hero-prompt">
-            <span className="user">visitor</span>@<span className="path">owenfisher.dev</span>:~$ whoami
-          </p>
-          <h1 className="hero-title">
-            Backend &amp; Infrastructure Engineer<span className="cursor"></span>
-          </h1>
-          <p className="hero-subtitle">
-            I build real-time data and ML systems that hold up in production, and I ship products fast when the clock is running.
-          </p>
-          <div className="hero-meta">
-            {HERO_META.map((item) => (
-              <div key={item.key} className="hero-meta-item">
-                <span className="key">{item.key}:</span>
-                <span className="value">{item.value}</span>
+        <div className="intro">
+          <div className="hero-content">
+            <h1><img className="hero-name" src="/owen-fisher.svg" alt={profile.name} width="504" height="66" /></h1>
+            <p className="hero-title">{profile.role}</p>
+            <p className="hero-subtitle">
+              {profile.introduction}
+            </p>
+            <div className="hero-actions">
+              <a href="#projects" className="btn btn-primary">View projects <Icon name="down" size={16} /></a>
+              <a href="#contact" className="btn"><Icon name="mail" size={17} /> Get in touch</a>
+              <div className="profile-links">
+                {socialLinks.map(link => 'icon' in link && (
+                  <a key={link.href} href={link.href} aria-label={link.label} target="_blank" rel="noopener noreferrer">
+                    <Icon name={link.icon} size={22} />
+                  </a>
+                ))}
               </div>
-            ))}
+            </div>
           </div>
-          <div className="hero-actions">
-            <a href="#projects" className="btn btn-primary">View Projects</a>
-            <a href="#contact" className="btn">Get in touch</a>
+          <Vancouver />
+        </div>
+        <div className="profile">
+          <div className="profile-command">
+            <p className="hero-prompt">
+              <span className="user">visitor</span>@<span className="path">{profile.host}</span>:~$ <strong>whoami<span className="cursor" /></strong>
+            </p>
             {onTryTerminal && (
-              <button type="button" className="btn btn-ghost" onClick={onTryTerminal}>
-                Try terminal mode →
+              <button type="button" className="try-terminal" onClick={onTryTerminal}>
+                Try terminal <Icon name="external" size={15} />
               </button>
             )}
           </div>
+          <dl className="hero-meta">
+            {HERO_META.map(item => (
+              <div key={item.key} className="hero-meta-item">
+                <dt>{item.key}</dt>
+                <dd>{item.value}</dd>
+              </div>
+            ))}
+          </dl>
         </div>
       </div>
     </section>
@@ -206,36 +180,28 @@ export function ExperienceSection() {
   return (
     <section className="section" id="experience">
       <div className="container">
-        <div className="section-header fade-in-section">
-          <p className="section-command">cat experience.log</p>
-          <h2 className="section-title">Experience</h2>
-        </div>
+        <SectionHeader title="Experience" command="cat experience/roles.log" />
         <div className="experience-list">
-          {experiences.map((exp) => (
-            <article key={`${exp.company}-${exp.period}`} className="experience-item fade-in-section">
-              <div className="experience-header">
-                <div className="experience-title">
-                  {exp.logo ? (
-                    <img src={exp.logo} alt={`${exp.company} logo`} className="experience-logo" width={32} height={32} />
-                  ) : null}
-                  <div>
-                    <span className="experience-timestamp">{exp.period}</span>
-                    <span className="experience-company"> {exp.company}</span>
-                    {exp.location ? <p className="experience-location">{exp.location}</p> : null}
-                  </div>
-                </div>
-                <span className="experience-role">{exp.role}</span>
-              </div>
-              {exp.bullets ? (
+          {experiences.map((exp, i) => (
+            <details key={exp.company} className="experience-item" open={i === 0}>
+              <summary>
+                <span className="experience-logo">
+                  <img src={exp.logo} alt="" width={44} height={44} />
+                </span>
+                <span className="experience-title">
+                  <strong>{exp.company}</strong>
+                  <span className="experience-role">{exp.role}</span>
+                </span>
+                <span className="experience-timestamp">{formatPeriod(exp)}</span>
+                <span className="experience-toggle"><Icon name="plus" /><Icon name="minus" /></span>
+              </summary>
+              <div className="experience-detail">
+                {exp.location && <p className="experience-location"><Icon name="pin" size={15} />{exp.location}</p>}
                 <ul className="experience-bullets">
-                  {exp.bullets.map((bullet) => (
-                    <li key={bullet}>{bullet}</li>
-                  ))}
+                  {exp.bullets.map(bullet => <li key={bullet}>{bullet}</li>)}
                 </ul>
-              ) : (
-                <p className="experience-description">{exp.description}</p>
-              )}
-            </article>
+              </div>
+            </details>
           ))}
         </div>
       </div>
@@ -255,37 +221,38 @@ export function ProjectsSection({
   return (
     <section className="section" id="projects">
       <div className="container projects-container">
-        <div className="section-header fade-in-section">
-          <p className="section-command">ls projects/</p>
-          <h2 className="section-title">Projects</h2>
-        </div>
+        <SectionHeader title="Projects" command="ls projects/" />
 
-        <div className="project-filters" role="tablist" aria-label="Project filters">
+        <div className="project-filters" role="group" aria-label="Project filters">
           {projectCategories.map((category) => (
             <button
               key={category}
               className={`filter-btn ${filter === category ? 'active' : ''}`}
               onClick={() => onFilterChange(category)}
-              role="tab"
-              aria-selected={filter === category}
+              aria-pressed={filter === category}
             >
-              {category === 'all' ? '*' : ''}{category}
+              {category}
             </button>
           ))}
         </div>
 
-        <div className="project-explorer fade-in-section">
+        <div className="project-explorer">
           <aside className="project-tree" aria-label="Project file tree">
-            <div className="project-tree-header">projects/</div>
+            <div className="project-tree-header">projects/ <span>{filteredProjects.length}</span></div>
+            <select aria-label="Select project" className="project-select" value={selectedProject.id}
+              onChange={event => onProjectSelect(event.target.value)}>
+              {filteredProjects.map(project => <option key={project.id} value={project.id}>{project.slug}</option>)}
+            </select>
             {filteredProjects.map((project) => (
               <button
                 key={project.id}
                 className={`project-file ${selectedProject.id === project.id ? 'active' : ''}`}
+                aria-pressed={selectedProject.id === project.id}
                 onClick={() => onProjectSelect(project.id)}
               >
-                <span>{project.slug}</span>
+                <Icon name="file" size={16} /><span>{project.slug}</span>
                 <span className={`project-file-meta ${project.award ? 'has-award' : ''}`}>
-                  {project.award ? '★ 1st' : primaryCategory(project)}
+                  {project.award ? <><Icon name="trophy" size={14} /> 1st</> : primaryCategory(project)}
                 </span>
               </button>
             ))}
@@ -293,35 +260,26 @@ export function ProjectsSection({
 
           <article className="project-preview" aria-live="polite">
             <div className="project-preview-topline">
-              <span>cat projects/{selectedProject.slug}</span>
+              <h3>{selectedProject.title}</h3>
               <span>{selectedProject.year}</span>
             </div>
-
+            <p className="project-role">{selectedProject.role}</p>
+            {selectedProject.award && (
+              <p className="project-award"><Icon name="trophy" size={16} /> {selectedProject.award}</p>
+            )}
+            <p className="project-description">{selectedProject.description}</p>
+            <ProjectActions
+              project={selectedProject}
+              onOpenSandbox={onOpenSandbox}
+              onTerminalDemo={onTerminalDemo}
+            />
             <ProjectVisual project={selectedProject} />
-
-            <div className="project-preview-copy">
-              <p className="eyebrow">{selectedProject.role}</p>
-              <h3>{selectedProject.title}</h3>
-              {selectedProject.award && (
-                <p className="project-award">★ {selectedProject.award}</p>
-              )}
-              <p>{selectedProject.description}</p>
-              <div className="project-stack" aria-label={`${selectedProject.title} stack`}>
-                {selectedProject.stack.map((item) => (
-                  <span key={item}>{item}</span>
-                ))}
-              </div>
-              <ul className="project-metrics">
-                {selectedProject.metrics.map((metric) => (
-                  <li key={metric}>{metric}</li>
-                ))}
-              </ul>
-              <ProjectActions
-                project={selectedProject}
-                onOpenSandbox={onOpenSandbox}
-                onTerminalDemo={onTerminalDemo}
-              />
-            </div>
+            <p className="project-stack" aria-label={`${selectedProject.title} stack`}>
+              {selectedProject.stack.join(' · ')}
+            </p>
+            <ul className="project-metrics">
+              {selectedProject.metrics.map(metric => <li key={metric}>{metric}</li>)}
+            </ul>
           </article>
         </div>
       </div>
@@ -343,85 +301,56 @@ function ProjectActions({
   onOpenSandbox: (project: Project) => void;
   onTerminalDemo?: (command: string) => void;
 }) {
+  const { terminalDemo } = project;
   return (
-    <div className="project-links project-actions">
-      {project.links.demo && (
-        <a href={project.links.demo} target="_blank" rel="noopener noreferrer" className="project-link project-link-primary">
-          live demo
+    <div className="project-links">
+      {getProjectLinks(project).map(({ kind, label, href }) => (
+        <a key={kind} href={href} target="_blank" rel="noopener noreferrer" className="project-link">
+          {kind === 'github' ? 'View source' : kind === 'demo' ? 'Live demo' : label}
+          <Icon name="external" size={14} />
         </a>
-      )}
-      {project.links.github && (
-        <a href={project.links.github} target="_blank" rel="noopener noreferrer" className="project-link">
-          view source
-        </a>
-      )}
-      {project.terminalDemo && onTerminalDemo && (
-        <button type="button" className="project-link" onClick={() => onTerminalDemo(project.terminalDemo!)}>
-          run demo
+      ))}
+      {terminalDemo && onTerminalDemo && (
+        <button type="button" className="project-link" onClick={() => onTerminalDemo(terminalDemo)}>
+          <Icon name="terminal" size={15} /> Run demo
         </button>
       )}
       {project.stackblitz && (
         <button type="button" className="project-link" onClick={() => onOpenSandbox(project)}>
-          open sandbox
+          Open sandbox
         </button>
-      )}
-      {project.links.devpost && (
-        <a href={project.links.devpost} target="_blank" rel="noopener noreferrer" className="project-link">
-          devpost
-        </a>
-      )}
-      {project.links.video && (
-        <a href={project.links.video} target="_blank" rel="noopener noreferrer" className="project-link">
-          video
-        </a>
       )}
     </div>
   );
 }
 
-export function ContactSection({ copied, onCopyEmail }: ContactSectionProps) {
+export function ContactSection({ copyState, onCopyEmail }: ContactSectionProps) {
   return (
     <section className="section" id="contact">
       <div className="container">
-        <div className="section-header fade-in-section">
-          <p className="section-command">cat contact.txt</p>
-          <h2 className="section-title">Contact</h2>
-        </div>
-        <div className="contact-content fade-in-section">
+        <SectionHeader title="Contact" command="cat contact.txt" />
+        <div className="contact-content">
           <p className="contact-lede">
-            Open to backend, infrastructure, real-time ML, and AI-agent roles. If you&apos;re a founder building in those spaces, I&apos;d love to hear what you&apos;re working on.
+            {profile.contact}
           </p>
           <div className="contact-email">
-            <span className="label">mail:</span>
-            <span className="email">owenfisher46@gmail.com</span>
-            <button
-              className={`copy-btn ${copied ? 'copied' : ''}`}
-              onClick={onCopyEmail}
-            >
-              {copied ? 'copied!' : 'copy'}
+            <a href={`mailto:${profile.email}`}>{profile.email}</a>
+            <button className="copy-btn" aria-label="Copy email address" onClick={onCopyEmail}>
+              <Icon name={copyState === 'copied' ? 'check' : 'copy'} size={19} />
             </button>
+            <span role="status">
+              {copyState === 'copied' && 'Copied'}
+              {copyState === 'error' && 'Couldn’t copy. Select the email address to copy it manually.'}
+            </span>
           </div>
           <ul className="social-links">
-            <li>
-              <a href="https://github.com/obro79" target="_blank" rel="noopener noreferrer">
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://www.linkedin.com/in/fisherowen" target="_blank" rel="noopener noreferrer">
-                LinkedIn
-              </a>
-            </li>
-            <li>
-              <a href="https://devpost.com/obro79" target="_blank" rel="noopener noreferrer">
-                Devpost
-              </a>
-            </li>
-            <li>
-              <a href="https://medium.com/@owenfisher46" target="_blank" rel="noopener noreferrer">
-                Medium
-              </a>
-            </li>
+            {socialLinks.map(({ label, href }) => (
+              <li key={href}>
+                <a href={href} target="_blank" rel="noopener noreferrer">
+                  {label} <Icon name="external" size={14} />
+                </a>
+              </li>
+            ))}
           </ul>
         </div>
       </div>
@@ -435,15 +364,9 @@ export function SiteFooter() {
       <div className="container">
         <div className="footer-content">
           <p className="footer-copyright">
-            © {new Date().getFullYear()} Owen Fisher
+            © {new Date().getFullYear()} {profile.name}
           </p>
-          <div className="footer-links">
-            <a href="#about">Back to top</a>
-            <a href="mailto:owenfisher46@gmail.com">Email</a>
-            <a href="https://github.com/obro79" target="_blank" rel="noopener noreferrer">GitHub</a>
-            <a href="https://www.linkedin.com/in/fisherowen" target="_blank" rel="noopener noreferrer">LinkedIn</a>
-            <a href="https://devpost.com/obro79" target="_blank" rel="noopener noreferrer">Devpost</a>
-          </div>
+          <a href="#about">Back to top <Icon name="up" size={15} /></a>
         </div>
       </div>
     </footer>

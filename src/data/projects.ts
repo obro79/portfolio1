@@ -7,15 +7,12 @@ export interface Project {
   award?: string;
   description: string;
   categories: string[];
-  gradient?: string;
   stack: string[];
   metrics: string[];
   preview: string[];
   visual: {
     type: 'terminal' | 'architecture' | 'product';
     title: string;
-    image?: string;
-    imageAlt?: string;
     media?: {
       src: string;
       title: string;
@@ -57,8 +54,6 @@ export const projects: Project[] = [
     visual: {
       type: 'terminal',
       title: 'service trace',
-      image: '/projects/flux-metrics.svg',
-      imageAlt: 'Flux pipeline metrics and observability',
       lines: [
         '$ docker compose up kafka postgres redis api workers',
         '[adapters] coinbase connected; kraken connected',
@@ -93,8 +88,6 @@ export const projects: Project[] = [
     visual: {
       type: 'product',
       title: 'live coaching loop',
-      image: '/projects/rehabify-landing.png',
-      imageAlt: 'Rehabify landing page screenshot',
       media: [
         { src: '/projects/rehabify-landing.png', title: 'landing', alt: 'Rehabify landing page screenshot' },
         { src: '/projects/rehabify-demo.webp', title: 'demo', alt: 'Rehabify exercise demo image' }
@@ -131,8 +124,6 @@ export const projects: Project[] = [
     visual: {
       type: 'product',
       title: 'application pipeline',
-      image: '/projects/recruit-dashboard.png',
-      imageAlt: 'Recruit dashboard screenshot',
       media: [
         { src: '/projects/recruit-dashboard.png', title: 'dashboard', alt: 'Recruit dashboard screenshot' },
         { src: '/projects/recruit-queue.png', title: 'queue', alt: 'Recruit applications queue screenshot' },
@@ -148,7 +139,6 @@ export const projects: Project[] = [
     },
     links: {
       github: 'https://github.com/recruitttt/recruit-main',
-      demo: 'https://recruit-main-beryl.vercel.app',
       devpost: 'https://devpost.com/software/recruit-h3lc2r'
     },
     terminalDemo: 'run recruit'
@@ -172,8 +162,6 @@ export const projects: Project[] = [
     visual: {
       type: 'architecture',
       title: 'trust boundary',
-      image: '/projects/maintaineros-home.png',
-      imageAlt: 'MaintainerOS homepage screenshot',
       media: [
         { src: '/projects/maintaineros-home.png', title: 'home', alt: 'MaintainerOS homepage screenshot' },
         { src: '/projects/maintaineros-connect.png', title: 'connect', alt: 'MaintainerOS GitHub connect screenshot' },
@@ -209,8 +197,6 @@ export const projects: Project[] = [
     visual: {
       type: 'terminal',
       title: 'local validation',
-      image: '/projects/cortex-cli.svg',
-      imageAlt: 'Cortex CLI validation output',
       lines: [
         '$ cortex doctor',
         'config: ok',
@@ -359,9 +345,26 @@ export const projects: Project[] = [
 
 export const projectCategories = ['all', 'realtime', 'backend', 'infra', 'hackathon', 'automation', 'analytics'] as const;
 
+export type ProjectFilter = typeof projectCategories[number];
+
+const linkLabels = {
+  demo: 'Demo',
+  github: 'GitHub',
+  devpost: 'Devpost',
+  video: 'Video',
+  docs: 'Docs',
+} satisfies Record<keyof Project['links'], string>;
+
+export function getProjectLinks({ links }: Project) {
+  return (Object.keys(linkLabels) as Array<keyof typeof linkLabels>).flatMap(kind => {
+    const href = links[kind];
+    return href ? [{ kind, label: linkLabels[kind], href }] : [];
+  });
+}
+
 export function findProject(query?: string): Project | undefined {
   if (!query) return undefined;
-  const normalized = query.replace(/^projects\//, '').replace(/\.md$/, '').toLowerCase();
+  const normalized = query.trim().toLowerCase().replace(/^(?:~?\/)?projects\//, '').replace(/\.md$/, '');
   return projects.find((project) =>
     project.id === normalized ||
     project.slug.replace(/\.md$/, '') === normalized ||

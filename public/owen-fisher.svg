@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 84 11">
+  <title>Owen Fisher</title>
+  <defs>
+    <g id="name" fill-rule="evenodd">
+      <path d="M1 0h5v1h1v7H6v1H1V8H0V1h1zm1 2v5h3V2z"/>
+      <path d="M8 0h2v6h1V3.5h2V6h1V0h2v7h-1v2h-2V8h-2v1H9V7H8z"/>
+      <path id="e" d="M17 0h7v2h-5v1.5h4v2h-4V7h5v2h-7z"/>
+      <path d="M25 0h2v1h1v1.5h1V4h1V0h2v9h-2V7h-1V6h-1V4.5h-1V9h-2z"/>
+      <path d="M37 0h7v2h-5v1.5h4v2h-4V9h-2z"/>
+      <path d="M45 0h6v2h-2v5h2v2h-6V7h2V2h-2z"/>
+      <path d="M53 0h6v2h-5v1.5h4v1h1V8h-1v1h-6V7h5V5.5h-4v-1h-1V1h1z"/>
+      <path d="M60 0h2v3.5h3V0h2v9h-2V5.5h-3V9h-2z"/>
+      <use xlink:href="#e" x="51"/>
+      <path d="M76 0h6v1h1v4h-2v1h1v1h1v2h-2V8h-1V7h-1V6h-1v3h-2zm2 2v2h3V2z"/>
+    </g>
+  </defs>
+  <use xlink:href="#name" x=".75" y="1.2" fill="#15536c"/>
+  <use xlink:href="#name" x=".35" y=".6" fill="#1c95aa"/>
+  <use xlink:href="#name" fill="#56e6f0"/>
+</svg>
