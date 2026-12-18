@@ -2,8 +2,6 @@
 const icons = {
   terminal: <path d="m4 5 7 7-7 7m9 0h7" />,
   portfolio: <path d="M3 3.5h18v17H3zM3 9h18M9 9v11" />,
-  pause: <path d="M8 5v14M16 5v14" strokeWidth="3" />,
-  play: <path d="M6 4v16l13-8z" fill="currentColor" />,
   menu: <path d="M3 6h18M3 12h18M3 18h18" />,
   close: <path d="m5 5 14 14M19 5 5 19" />,
   mail: <path d="M2 5h20v14H2zM2 6l10 7L22 6" />,

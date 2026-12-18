@@ -314,22 +314,20 @@ test('portfolio and built-in terminal themes pass automated accessibility checks
   }
 });
 
-test('skyline animation can be paused and respects a reduced motion preference', async ({ page }) => {
+test('the skyline animates without controls and respects reduced motion', async ({ page }) => {
   const canvas = page.locator('.harbour canvas');
+  const frame = () => canvas.evaluate(el => (el as HTMLCanvasElement).toDataURL());
   await expect(canvas).toBeHidden();
+  const blank = await frame();
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect(canvas).toBeVisible();
-  const frame = () => canvas.evaluate(el => (el as HTMLCanvasElement).toDataURL());
+  await expect(page.locator('.vancouver figcaption')).toHaveText(profile.location);
+  await expect(page.locator('.vancouver button')).toHaveCount(0);
+  await expect.poll(async () => (await frame()) !== blank).toBe(true);
   const start = await frame();
   await expect.poll(async () => (await frame()) !== start).toBe(true);
-  await button(page, 'Pause skyline animation').click();
-  const still = await frame();
-  await page.clock.install();
-  await page.clock.runFor(1000);
-  expect((await frame()) === still).toBe(true);
-  await button(page, 'Play skyline animation').click();
-  await expect.poll(async () => (await frame()) !== still).toBe(true);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(canvas).toBeHidden();
+  await expect.poll(async () => (await frame()) === blank).toBe(true);
   await expectImageLoaded(page.locator('.vancouver img'));
 });
