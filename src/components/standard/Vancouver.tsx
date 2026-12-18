@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { profile } from '../../data/profile';
 import Icon from '../Icon';
 
@@ -25,6 +25,11 @@ const reflections = [
   [927, 507, 594], [978, 511, 588], [1031, 495, 544],
 ];
 
+// Boost only the moving pixels. Canvas ignores alpha values above 1.
+function motionOpacity(alpha: number) {
+  return Math.min(1, alpha * 1.1);
+}
+
 function drawShootingStar(ctx: CanvasRenderingContext2D, time: number) {
   // Cover the painted streak only while the animated sky is visible.
   ctx.globalAlpha = 1;
@@ -43,11 +48,11 @@ function drawShootingStar(ctx: CanvasRenderingContext2D, time: number) {
   const y = Math.round(91 + 110 * progress);
   ctx.fillStyle = '#85f1ff';
   for (let i = 1; i < 22; i++) {
-    ctx.globalAlpha = brightness * (1 - i / 22) ** 1.5;
+    ctx.globalAlpha = motionOpacity(brightness * (1 - i / 22) ** 1.5);
     ctx.fillRect(x + Math.round(i * 3.6), y - i * 2, 4, 3);
   }
   ctx.fillStyle = '#e5ffff';
-  ctx.globalAlpha = brightness;
+  ctx.globalAlpha = motionOpacity(brightness);
   ctx.fillRect(x - 1, y - 1, 5, 5);
 }
 
@@ -59,7 +64,7 @@ function drawLights(ctx: CanvasRenderingContext2D, time: number) {
     const glint = (0.5 + 0.5 * Math.sin(time * (1 + i % 4 * 0.19) + i * 2.4)) ** 4;
     const reach = Math.round(3 + glint * 8);
     ctx.fillStyle = '#d1ffff';
-    ctx.globalAlpha = glint * 0.8;
+    ctx.globalAlpha = motionOpacity(glint * 0.8);
     ctx.fillRect(x - reach, y - 1, reach * 2, 2);
     ctx.fillRect(x - 1, y - reach, 2, reach * 2);
     ctx.fillRect(x - 2, y - 2, 4, 4);
@@ -68,7 +73,7 @@ function drawLights(ctx: CanvasRenderingContext2D, time: number) {
   windows.forEach(([x, y], i) => {
     const light = Math.sin(time * (0.49 + i % 5 * 0.1) + i * 2.1);
     ctx.fillStyle = light > 0 ? '#fff2b6' : '#092844';
-    ctx.globalAlpha = Math.abs(light) ** 3 * 0.79;
+    ctx.globalAlpha = motionOpacity(Math.abs(light) ** 3 * 0.79);
     ctx.fillRect(x - 2, y - 2, 5, 5);
   });
 
@@ -82,7 +87,7 @@ function drawLights(ctx: CanvasRenderingContext2D, time: number) {
       const length = Math.round(7 + depth * 13 + 8 * Math.abs(brightness));
       const offset = Math.round((wave - swell) * (5 + depth * 6));
       ctx.fillStyle = brightness < 0 ? '#031224' : i % 3 === 0 ? '#9effff' : '#ffce83';
-      ctx.globalAlpha = Math.abs(brightness) ** 2 * (0.64 - depth * 0.42);
+      ctx.globalAlpha = motionOpacity(Math.abs(brightness) ** 2 * (0.64 - depth * 0.42));
       ctx.fillRect(x + offset - (length >> 1), y, length, 3);
     }
   });
@@ -91,7 +96,6 @@ function drawLights(ctx: CanvasRenderingContext2D, time: number) {
 export default function Vancouver() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const time = useRef(0);
-  const [paused, setPaused] = useState(false);
 
   useEffect(() => {
     const surface = canvas.current;
@@ -104,7 +108,7 @@ export default function Vancouver() {
     const sync = () => {
       window.clearInterval(timer);
       if (reduced.matches) ctx.clearRect(0, 0, WIDTH, HEIGHT);
-      if (paused || reduced.matches || document.hidden || !visible) return;
+      if (reduced.matches || document.hidden || !visible) return;
       timer = window.setInterval(() => {
         time.current += 1 / FPS;
         drawLights(ctx, time.current);
@@ -124,9 +128,8 @@ export default function Vancouver() {
       reduced.removeEventListener('change', sync);
       document.removeEventListener('visibilitychange', sync);
     };
-  }, [paused]);
+  }, []);
 
-  const label = paused ? 'Play skyline animation' : 'Pause skyline animation';
   return (
     <figure className="vancouver">
       <div className="harbour">
@@ -139,10 +142,6 @@ export default function Vancouver() {
       </div>
       <figcaption>
         <Icon name="pin" size={15} /> {profile.location}
-        <button type="button" className="motion-toggle" title={label} aria-label={label}
-          onClick={() => setPaused(value => !value)}>
-          <Icon name={paused ? 'play' : 'pause'} size={13} />
-        </button>
       </figcaption>
     </figure>
   );

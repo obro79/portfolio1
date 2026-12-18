@@ -245,16 +245,6 @@ img { display: block; max-width: 100%; }
   height: 100%;
   pointer-events: none;
 }
-.motion-toggle {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  margin-block: -7px;
-  color: var(--text-muted);
-  border-radius: 5px;
-}
-.motion-toggle:hover, .motion-toggle:focus-visible { color: var(--accent); background: var(--bg-surface); }
 .vancouver img {
   width: 100%;
   height: auto;
@@ -833,7 +823,7 @@ body:has(.stackblitz-overlay[open]) { overflow: hidden; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .motion-toggle, .harbour canvas { display: none; }
+  .harbour canvas { display: none; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
