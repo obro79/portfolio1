@@ -119,7 +119,7 @@ test('a direct section link wins over a saved terminal preference', async ({ pag
   await expect(page.getByLabel('Terminal command')).toBeHidden();
 });
 
-test('mobile navigation closes and enlarged text fits the screen', async ({ page }) => {
+test('mobile navigation closes and enlarged text fits the screen', { tag: '@mobile' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const menu = button(page, 'Open navigation menu');
   await menu.click();
@@ -128,12 +128,17 @@ test('mobile navigation closes and enlarged text fits the screen', async ({ page
   await menu.click();
   await page.getByRole('link', { name: 'projects', exact: true }).click();
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
-  await page.getByLabel('Select project').selectOption('rehabify');
+  const picker = page.getByLabel('Select project');
+  await picker.selectOption('rehabify');
   await expect(page.locator('.project-preview h3')).toHaveText('Rehabify');
   for (const size of [100, 200]) {
     await page.evaluate(percent => { document.documentElement.style.fontSize = percent + '%'; }, size);
-    for (const width of [320, 390, 768, 931, 1440]) {
+    for (const width of [320, 352, 390, 768, 931, 1440]) {
       await page.setViewportSize({ width, height: 844 });
+      if (width <= 390) {
+        const height = await picker.evaluate(el => el.getBoundingClientRect().height);
+        expect(height).toBeGreaterThanOrEqual(46 * size / 100);
+      }
       const overflow = await page.evaluate(() => Array.from(document.querySelectorAll(
         'html, .header-content, .hero-content, .hero-actions, .experience-title, .contact-email'
       )).filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className || el.tagName));
@@ -186,6 +191,52 @@ test('unavailable sandbox offers a source link, retry and keyboard exit', async 
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(open).toBeFocused();
+});
+
+test('terminal examples keep each command beside its description on phones', { tag: '@mobile' }, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button(page, 'Terminal').click();
+  const input = page.getByLabel('Terminal command');
+  await input.fill('help');
+  await input.press('Enter');
+  const guides = page.locator('.terminal-examples');
+  await expect(guides).toHaveCount(2);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const aligned = await guides.locator('dt').evaluateAll(terms => terms.every(term => {
+      const command = term.getBoundingClientRect();
+      const description = term.nextElementSibling!.getBoundingClientRect();
+      return command.right < description.left && description.right <= innerWidth && command.top === description.top;
+    }));
+    expect(aligned).toBe(true);
+  }
+  await input.fill('clear');
+  await input.press('Enter');
+  await expect(guides).toHaveCount(0);
+});
+
+test('enlarged terminal help fits a narrow phone without clipping the prompt', { tag: '@mobile' }, async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+  await button(page, 'Terminal').click();
+  const input = page.getByLabel('Terminal command');
+  await input.fill('help');
+  await input.press('Enter');
+  await expect(page.locator('.terminal-examples')).toHaveCount(2);
+  await expect(page.getByRole('heading', { name: 'terminal', exact: true })).toBeVisible();
+  await expect(input).toBeInViewport();
+  const clipped = await page.locator(
+    '.terminal-container, .terminal-header, .terminal-title, .terminal-workspace, .terminal-body, .terminal-input-line, .terminal-statusbar'
+  ).evaluateAll(elements => elements.filter(el =>
+    el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > innerWidth + 1
+  ).map(el => el.className));
+  expect(clipped).toEqual([]);
+  const stacked = await page.locator('.terminal-examples dt').evaluateAll(terms => terms.every(term => {
+    const description = term.nextElementSibling!.getBoundingClientRect();
+    // Firefox can report slightly different subpixel values for the same grid line.
+    return description.top >= term.getBoundingClientRect().bottom - 0.5;
+  }));
+  expect(stacked).toBe(true);
 });
 
 test('shell paths, completion, history, project links and résumé stay usable', async ({ page }) => {
@@ -314,7 +365,7 @@ test('portfolio and built-in terminal themes pass automated accessibility checks
   }
 });
 
-test('the skyline animates without controls and respects reduced motion', async ({ page }) => {
+test('the ferry bobs without controls and the whole skyline respects reduced motion', async ({ page }) => {
   const canvas = page.locator('.harbour canvas');
   const frame = () => canvas.evaluate(el => (el as HTMLCanvasElement).toDataURL());
   await expect(canvas).toBeHidden();
@@ -323,9 +374,21 @@ test('the skyline animates without controls and respects reduced motion', async 
   await expect(canvas).toBeVisible();
   await expect(page.locator('.vancouver figcaption')).toHaveText(profile.location);
   await expect(page.locator('.vancouver button')).toHaveCount(0);
-  await expect.poll(async () => (await frame()) !== blank).toBe(true);
-  const start = await frame();
-  await expect.poll(async () => (await frame()) !== start).toBe(true);
+  // Track the red hull in a vertical strip clear of its reflection and the wake.
+  const hullPosition = () => canvas.evaluate(el => {
+    const ctx = (el as HTMLCanvasElement).getContext('2d')!;
+    const { data } = ctx.getImageData(448, 540, 1, 15);
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] > 100 && data[i + 1] < 55 && data[i + 2] < 75) return i / 4;
+    }
+    return null;
+  });
+  const positions = new Set<number>();
+  await expect.poll(async () => {
+    const y = await hullPosition();
+    if (y !== null) positions.add(y);
+    return positions.size;
+  }).toBeGreaterThan(1);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(canvas).toBeHidden();
   await expect.poll(async () => (await frame()) === blank).toBe(true);

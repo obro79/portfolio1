@@ -17,8 +17,8 @@ const NAV_LINKS = [
 
 const HERO_META = [
   { key: 'latest', value: `${latestRole.role} @ ${latestRole.company}` },
-  { key: 'before', value: <>AI Engineer @ Sendbird · <span>Quant Developer @ RBC</span></> },
-  { key: 'wins', value: <>1st nwHacks 2026 · 1st YC track, HackTech 2026 · <span>1st Cursor AI Hackathon</span></> },
+  { key: 'before', value: ['AI Engineer @ Sendbird', 'Quant Developer @ RBC'] },
+  { key: 'wins', value: ['1st nwHacks 2026', '1st YC track, HackTech\u00a02026', '1st Cursor AI Hackathon'] },
   { key: 'focus', value: 'real-time ML systems, stream processing, AI agents' },
   { key: 'education', value: profile.education },
   { key: 'stack', value: 'Python, FastAPI, Kafka, Postgres, Redis, PySpark, AWS' },
@@ -154,7 +154,7 @@ export function HeroSection({ onTryTerminal }: { onTryTerminal?: () => void }) {
         <div className="profile">
           <div className="profile-command">
             <p className="hero-prompt">
-              <span className="user">visitor</span>@<span className="path">{profile.host}</span>:~$ <strong>whoami<span className="cursor" /></strong>
+              <span className="login"><span className="user">visitor</span>@</span><span className="path">{profile.host}</span>:~$ <strong>whoami<span className="cursor" /></strong>
             </p>
             {onTryTerminal && (
               <button type="button" className="try-terminal" onClick={onTryTerminal}>
@@ -166,7 +166,11 @@ export function HeroSection({ onTryTerminal }: { onTryTerminal?: () => void }) {
             {HERO_META.map(item => (
               <div key={item.key} className="hero-meta-item">
                 <dt>{item.key}</dt>
-                <dd>{item.value}</dd>
+                <dd>
+                  {typeof item.value === 'string' ? item.value : (
+                    <ul>{item.value.map(entry => <li key={entry}>{entry}</li>)}</ul>
+                  )}
+                </dd>
               </div>
             ))}
           </dl>
