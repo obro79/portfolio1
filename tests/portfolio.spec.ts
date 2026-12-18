@@ -119,7 +119,7 @@ test('a direct section link wins over a saved terminal preference', async ({ pag
   await expect(page.getByLabel('Terminal command')).toBeHidden();
 });
 
-test('mobile navigation closes and enlarged text fits the screen', async ({ page }) => {
+test('mobile navigation closes and enlarged text fits the screen', { tag: '@mobile' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const menu = button(page, 'Open navigation menu');
   await menu.click();
@@ -193,7 +193,7 @@ test('unavailable sandbox offers a source link, retry and keyboard exit', async 
   await expect(open).toBeFocused();
 });
 
-test('terminal examples keep each command beside its description on phones', async ({ page }) => {
+test('terminal examples keep each command beside its description on phones', { tag: '@mobile' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await button(page, 'Terminal').click();
   const input = page.getByLabel('Terminal command');
@@ -215,7 +215,7 @@ test('terminal examples keep each command beside its description on phones', asy
   await expect(guides).toHaveCount(0);
 });
 
-test('enlarged terminal help fits a narrow phone without clipping the prompt', async ({ page }) => {
+test('enlarged terminal help fits a narrow phone without clipping the prompt', { tag: '@mobile' }, async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
   await button(page, 'Terminal').click();
@@ -231,9 +231,11 @@ test('enlarged terminal help fits a narrow phone without clipping the prompt', a
     el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > innerWidth + 1
   ).map(el => el.className));
   expect(clipped).toEqual([]);
-  const stacked = await page.locator('.terminal-examples dt').evaluateAll(terms => terms.every(term =>
-    term.nextElementSibling!.getBoundingClientRect().top >= term.getBoundingClientRect().bottom
-  ));
+  const stacked = await page.locator('.terminal-examples dt').evaluateAll(terms => terms.every(term => {
+    const description = term.nextElementSibling!.getBoundingClientRect();
+    // Firefox can report slightly different subpixel values for the same grid line.
+    return description.top >= term.getBoundingClientRect().bottom - 0.5;
+  }));
   expect(stacked).toBe(true);
 });
 
