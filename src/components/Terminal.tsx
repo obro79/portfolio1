@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, KeyboardEvent } from 'react';
 import dynamic from 'next/dynamic';
 import { resolvePath, getNode, listDirectory, FileSystemNode } from '../data/filesystem';
+import { profile } from '../data/profile';
 import { findProject, projects, Project } from '../data/projects';
 
 // Dynamic import to prevent SSR issues with StackBlitz
@@ -9,6 +10,7 @@ const StackBlitzEmbed = dynamic(() => import('./StackBlitzEmbed'), { ssr: false 
 interface TerminalLine {
   type: 'input' | 'output' | 'error' | 'success' | 'ascii';
   content: string;
+  resumeDownload?: boolean;
 }
 
 // Snake game types
@@ -48,13 +50,13 @@ const ASCII_NAME = ` ██████╗ ██╗    ██╗█████
  ╚═════╝  ╚══╝╚══╝ ╚══════╝╚═╝  ╚═══╝    ╚═╝     ╚═╝╚══════╝╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝`;
 
 const WELCOME_TEXT = `
-Welcome to Owen Fisher's interactive terminal portfolio.
+Welcome to ${profile.name}'s interactive terminal portfolio.
 
 Try these:
   projects          Browse backend and infrastructure work
   open flux         Inspect a project in the TUI preview
   code echome       Open source in a StackBlitz sandbox
-  run flux          Launch a live data pipeline demo
+  run flux          Replay a pipeline trace
   neofetch          System info, terminal-style
 
 Switch to Portfolio view (top right) for projects, experience, and contact.
@@ -89,23 +91,36 @@ const COMMANDS = [
   'help', 'clear', 'pwd', 'ls', 'cd', 'cat', 'whoami', 'contact',
   'mailto', 'sudo', 'echo', 'date', 'neofetch', 'npm', 'nrd',
   'history', 'tree', 'git', 'fortune', 'cowsay', 'snake', 'coffee',
-  'sl', 'rm', 'vim', 'exit', 'theme', 'run', 'resume', 'make',
+  'sl', 'rm', 'vim', 'vi', 'nano', 'exit', 'theme', 'run', 'resume', 'make',
   'projects', 'open', 'code', 'sandbox', 'demo', 'skills', 'experience',
 ];
 
 const HELP_TEXT = `
 COOL STUFF
   projects         Browse project files           open <project>   Select project
-  code <project>   Open source sandbox            demo <project>   Run scripted demo
-  run flux         Live pipeline demo             run cortex       Backend validation trace
+  code <project>   Open source sandbox            demo <project>   Run or open demo
+  run flux         Pipeline trace                 run cortex       Backend validation trace
   run recruit      Application pipeline trace     neofetch         System info
   theme <name>     Switch theme                   git log          GitHub activity
 
 NAVIGATE                                         PORTFOLIO
   ls / cd / cat / pwd / tree                       whoami  contact  resume  skills
 
+ALL COMMANDS
+${COMMANDS.join('  ')}
+
 SHORTCUTS: Tab autocomplete | Up/Down history | Ctrl+L clear | Ctrl+C cancel
 `;
+
+const themes = ['default', 'dracula', 'gruvbox', 'solarized'];
+const demoTargets = projects.filter(p => p.terminalDemo).map(p => p.id);
+const isAccent = (value: string) => /^#?[a-z0-9]+$/i.test(value) && CSS.supports('color', value);
+
+const directions = new Map<string, Direction>([
+  ['arrowup', 'UP'], ['w', 'UP'], ['arrowdown', 'DOWN'], ['s', 'DOWN'],
+  ['arrowleft', 'LEFT'], ['a', 'LEFT'], ['arrowright', 'RIGHT'], ['d', 'RIGHT'],
+]);
+const opposite: Record<Direction, Direction> = { UP: 'DOWN', DOWN: 'UP', LEFT: 'RIGHT', RIGHT: 'LEFT' };
 
 interface TerminalViewProps {
   onClose?: () => void;
@@ -125,20 +140,41 @@ export default function TerminalView({ onClose, initialCommand }: TerminalViewPr
   const [stackblitzProject, setStackblitzProject] = useState<Project | null>(null);
   const [theme, setTheme] = useState<string>('default');
   const [selectedProjectId, setSelectedProjectId] = useState(projects[0]?.id || 'flux');
-  const fluxDemoRef = useRef<NodeJS.Timeout | null>(null);
+  const draft = useRef('');
+  const timers = useRef(new Set<number>());
+  const activity = useRef<AbortController | null>(null);
+
+  const schedule = (callback: () => void, delay: number) => {
+    const id = window.setTimeout(() => {
+      timers.current.delete(id);
+      callback();
+    }, delay);
+    timers.current.add(id);
+  };
+
+  const cancelPending = () => {
+    timers.current.forEach(id => window.clearTimeout(id));
+    timers.current.clear();
+    activity.current?.abort();
+  };
+
+  const clearTerminal = () => {
+    cancelPending();
+    setLines([]);
+  };
 
   // Snake game state
   const [isPlayingSnake, setIsPlayingSnake] = useState(false);
   const [snakeGame, setSnakeGame] = useState<SnakeGameState>(createInitialSnakeState());
   const snakeDirectionRef = useRef<Direction>('RIGHT');
-  const gameLoopRef = useRef<NodeJS.Timeout | null>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const outputRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const toggleFullscreen = () => {
-    if (!document.fullscreenElement && containerRef.current) {
+    if (!document.fullscreenElement && containerRef.current?.requestFullscreen && !isFullscreen) {
       containerRef.current.requestFullscreen().then(() => {
         setIsFullscreen(true);
       }).catch(() => {
@@ -154,11 +190,11 @@ export default function TerminalView({ onClose, initialCommand }: TerminalViewPr
     }
   };
 
-  const handleClose = () => {
-    if (onClose) {
-      onClose();
-    }
-  };
+  useEffect(() => {
+    const syncFullscreen = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
+  }, []);
 
   // Snake game functions
   const spawnFood = (snake: Position[]): Position => {
@@ -180,10 +216,6 @@ export default function TerminalView({ onClose, initialCommand }: TerminalViewPr
   };
 
   const endSnakeGame = () => {
-    if (gameLoopRef.current) {
-      clearInterval(gameLoopRef.current);
-      gameLoopRef.current = null;
-    }
     setIsPlayingSnake(false);
     addLine('output', `Game Over! Final score: ${snakeGame.score}`);
   };
@@ -218,7 +250,7 @@ export default function TerminalView({ onClose, initialCommand }: TerminalViewPr
       }
 
       // Check self collision
-      if (prev.snake.some(seg => seg.x === newHead.x && seg.y === newHead.y)) {
+      if (prev.snake.slice(0, -1).some(seg => seg.x === newHead.x && seg.y === newHead.y)) {
         return { ...prev, gameOver: true };
       }
 
@@ -229,6 +261,9 @@ export default function TerminalView({ onClose, initialCommand }: TerminalViewPr
       // Check food collision
       if (newHead.x === prev.food.x && newHead.y === prev.food.y) {
         newScore += 10;
+        if (newSnake.length === BOARD_WIDTH * BOARD_HEIGHT) {
+          return { ...prev, snake: newSnake, score: newScore, gameOver: true };
+        }
         newFood = spawnFood(newSnake);
       } else {
         newSnake.pop(); // Remove tail if no food eaten
@@ -272,8 +307,8 @@ export default function TerminalView({ onClose, initialCommand }: TerminalViewPr
     const rows = board.map(row => '│' + row.join('') + '│');
 
     const instructions = snakeGame.started
-      ? (snakeGame.gameOver ? 'GAME OVER! Press any key to exit' : 'Arrow keys or WASD to move')
-      : 'Press any key to start';
+      ? (snakeGame.gameOver ? 'GAME OVER! Press any key to exit' : 'Arrows/WASD · Esc to quit')
+      : 'Press any key · Esc to quit';
 
     return [
       '',
@@ -292,12 +327,8 @@ export default function TerminalView({ onClose, initialCommand }: TerminalViewPr
   // Snake game loop effect
   useEffect(() => {
     if (isPlayingSnake && snakeGame.started && !snakeGame.gameOver) {
-      gameLoopRef.current = setInterval(updateSnakeGame, 150);
-      return () => {
-        if (gameLoopRef.current) {
-          clearInterval(gameLoopRef.current);
-        }
-      };
+      const timer = setInterval(updateSnakeGame, 150);
+      return () => clearInterval(timer);
     }
   }, [isPlayingSnake, snakeGame.started, snakeGame.gameOver]);
 
@@ -305,34 +336,32 @@ export default function TerminalView({ onClose, initialCommand }: TerminalViewPr
     if (outputRef.current) {
       outputRef.current.scrollTop = outputRef.current.scrollHeight;
     }
-  }, [lines]);
+  }, [lines, stackblitzProject, isPlayingSnake]);
 
   useEffect(() => {
-    inputRef.current?.focus();
-    const saved = localStorage.getItem('terminal-theme');
-    if (saved) {
-      setTheme(saved);
-      if (saved === 'default') {
-        document.documentElement.removeAttribute('data-theme');
-      } else {
-        document.documentElement.setAttribute('data-theme', saved);
-      }
+    if (isPlayingSnake) boardRef.current?.focus();
+    else inputRef.current?.focus();
+  }, [isPlayingSnake, stackblitzProject]);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('terminal-theme');
+      if (saved && themes.includes(saved)) setTheme(saved);
+      const accent = localStorage.getItem('terminal-accent');
+      if (accent && isAccent(accent)) document.documentElement.style.setProperty('--accent', accent);
+    } catch {
+      // A private session can still use the terminal without saved settings.
     }
-    const savedAccent = localStorage.getItem('terminal-accent');
-    if (savedAccent) {
-      document.documentElement.style.setProperty('--accent', savedAccent);
-      document.documentElement.style.setProperty('--accent-glow', `${savedAccent}26`);
-    }
+    return () => {
+      document.documentElement.removeAttribute('data-theme');
+      document.documentElement.style.removeProperty('--accent');
+    };
   }, []);
 
-  const initialCommandRef = useRef(initialCommand);
   useEffect(() => {
-    if (initialCommandRef.current) {
-      const cmd = initialCommandRef.current;
-      initialCommandRef.current = undefined;
-      setTimeout(() => executeCommand(cmd), 500);
-    }
-  }, []);
+    if (initialCommand) schedule(() => executeCommand(initialCommand), 0);
+    return cancelPending;
+  }, [initialCommand]);
 
   useEffect(() => {
     if (theme === 'default') {
@@ -340,68 +369,27 @@ export default function TerminalView({ onClose, initialCommand }: TerminalViewPr
     } else {
       document.documentElement.setAttribute('data-theme', theme);
     }
-    localStorage.setItem('terminal-theme', theme);
+    try {
+      localStorage.setItem('terminal-theme', theme);
+    } catch {
+      // Keep the theme for this session when storage is unavailable.
+    }
   }, [theme]);
 
-  // Snake game keyboard controls
-  useEffect(() => {
-    if (!isPlayingSnake) return;
-
-    const handleSnakeKeyDown = (e: globalThis.KeyboardEvent) => {
-      // Prevent default for game keys
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'w', 'a', 's', 'd', 'W', 'A', 'S', 'D'].includes(e.key)) {
-        e.preventDefault();
-      }
-
-      // If game over, any key exits
-      if (snakeGame.gameOver) {
-        endSnakeGame();
-        return;
-      }
-
-      // If not started, any key starts the game
-      if (!snakeGame.started) {
-        setSnakeGame(prev => ({ ...prev, started: true }));
-        return;
-      }
-
-      // Direction controls
-      const currentDir = snakeDirectionRef.current;
-      switch (e.key) {
-        case 'ArrowUp':
-        case 'w':
-        case 'W':
-          if (currentDir !== 'DOWN') snakeDirectionRef.current = 'UP';
-          break;
-        case 'ArrowDown':
-        case 's':
-        case 'S':
-          if (currentDir !== 'UP') snakeDirectionRef.current = 'DOWN';
-          break;
-        case 'ArrowLeft':
-        case 'a':
-        case 'A':
-          if (currentDir !== 'RIGHT') snakeDirectionRef.current = 'LEFT';
-          break;
-        case 'ArrowRight':
-        case 'd':
-        case 'D':
-          if (currentDir !== 'LEFT') snakeDirectionRef.current = 'RIGHT';
-          break;
-        case 'Escape':
-          endSnakeGame();
-          break;
-      }
-    };
-
-    window.addEventListener('keydown', handleSnakeKeyDown);
-    return () => window.removeEventListener('keydown', handleSnakeKeyDown);
-  }, [isPlayingSnake, snakeGame.gameOver, snakeGame.started]);
-
-  const getPrompt = () => {
-    const path = currentDir.length === 0 ? '~' : '~/' + currentDir.join('/');
-    return `visitor@owenfisher.dev:${path}$ `;
+  const handleSnakeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Tab' || event.metaKey || event.altKey) return;
+    event.preventDefault();
+    if (snakeGame.gameOver || event.key === 'Escape' || (event.ctrlKey && event.key === 'c')) {
+      endSnakeGame();
+      return;
+    }
+    if (!snakeGame.started) setSnakeGame(prev => ({ ...prev, started: true }));
+    const direction = directions.get(event.key.toLowerCase());
+    if (direction && direction !== opposite[snakeGame.direction]) snakeDirectionRef.current = direction;
   };
+
+  const currentPath = ['~', ...currentDir].join('/');
+  const prompt = `visitor@${profile.host}:${currentPath}$ `;
 
   const addLine = (type: TerminalLine['type'], content: string) => {
     setLines(prev => [...prev, { type, content }]);
@@ -409,29 +397,9 @@ export default function TerminalView({ onClose, initialCommand }: TerminalViewPr
 
   const selectedProject = projects.find(project => project.id === selectedProjectId) || projects[0];
 
-  const formatProjectSummary = (project: Project): string => {
-    const links = [
-      project.links.github ? `source:  ${project.links.github}` : '',
-      project.links.demo ? `demo:    ${project.links.demo}` : '',
-      project.stackblitz ? `sandbox: code ${project.id}` : '',
-      project.terminalDemo ? `demo:    ${project.terminalDemo}` : '',
-    ].filter(Boolean);
-
-    return `projects/${project.slug}
-
-${project.title} (${project.year})
-role:  ${project.role}
-stack: ${project.stack.join(', ')}
-
-${project.description}
-
-proof:
-${project.metrics.map(metric => `  - ${metric}`).join('\n')}
-
-preview:
-${project.preview.map(line => `  > ${line}`).join('\n')}
-
-${links.join('\n')}`;
+  const showProject = (project: Project) => {
+    const content = getNode(['projects', project.slug])?.content;
+    if (content) addLine('output', `projects/${project.slug}\n${content}`);
   };
 
   const listProjects = () => {
@@ -448,28 +416,28 @@ ${rows.join('\n')}
 Use: open <project>, cat projects/<project>.md, code <project>, demo <project>`);
   };
 
-  const selectProject = (query?: string, silent = false): Project | null => {
+  const selectProject = (command: string, query?: string): Project | null => {
     const project = findProject(query);
     if (!project) {
-      addLine('error', `open: project '${query || ''}' not found. Try: projects`);
+      addLine('error', `${command}: project '${query || ''}' not found. Try: projects`);
       return null;
     }
     setSelectedProjectId(project.id);
-    if (!silent) addLine('output', formatProjectSummary(project));
+    if (command === 'open') showProject(project);
     return project;
   };
 
   const openProjectSandbox = (project: Project) => {
     if (project.stackblitz) {
       addLine('success', `Launching StackBlitz sandbox for ${project.title}...`);
-      setTimeout(() => setStackblitzProject(project), 300);
+      setStackblitzProject(project);
       return;
     }
 
     if (project.links.github) {
       addLine('output', `${project.title} does not have an embedded sandbox yet.`);
       addLine('success', `Opening source: ${project.links.github}`);
-      window.open(project.links.github, '_blank');
+      window.open(project.links.github, '_blank', 'noopener,noreferrer');
       return;
     }
 
@@ -504,8 +472,8 @@ Use: open <project>, cat projects/<project>.md, code <project>, demo <project>`)
   };
 
   // Handle npm run dev command
-  const handleNpmRunDev = (targetProject?: Project) => {
-    const project = targetProject || getCurrentProject();
+  const handleNpmRunDev = () => {
+    const project = getCurrentProject();
 
     if (!project) {
       addLine('error', 'npm ERR! Missing script: "dev"');
@@ -521,7 +489,7 @@ Use: open <project>, cat projects/<project>.md, code <project>, demo <project>`)
         addLine('output', '');
         addLine('success', `Starting development server...`);
         addLine('output', `Opening ${project.links.demo}`);
-        window.open(project.links.demo, '_blank');
+        window.open(project.links.demo, '_blank', 'noopener,noreferrer');
       } else {
         addLine('error', `npm ERR! No dev server configured for ${project.title}`);
         addLine('output', 'Try: cat README.md or code <project> for more information');
@@ -529,45 +497,31 @@ Use: open <project>, cat projects/<project>.md, code <project>, demo <project>`)
       return;
     }
 
-    // Has StackBlitz config - launch embedded IDE
-    addLine('output', `> ${project.title}@1.0.0 dev`);
-    addLine('output', '> next dev');
-    addLine('output', '');
-    addLine('success', 'Launching StackBlitz development environment...');
-
-    // Small delay for visual feedback
-    setTimeout(() => {
-      setStackblitzProject(project);
-    }, 300);
+    openProjectSandbox(project);
   };
 
   // Build tree output for directory
-  const buildTree = (node: FileSystemNode, name: string, prefix: string = '', isLast: boolean = true): string => {
-    let result = prefix + (prefix ? (isLast ? '└── ' : '├── ') : '') + name;
-
-    if (node.type === 'directory' && node.children) {
-      result += '/';
-      const children = Object.entries(node.children);
-      children.forEach(([childName, childNode], index) => {
-        const isLastChild = index === children.length - 1;
-        const newPrefix = prefix + (prefix ? (isLast ? '    ' : '│   ') : '');
-        result += '\n' + buildTree(childNode, childName, newPrefix, isLastChild);
-      });
-    }
-
-    return result;
+  const buildTree = (node: FileSystemNode, prefix = ''): string => {
+    if (!node.children) return node.name;
+    const children = Object.values(node.children);
+    return node.name + '/' + children.map((child, index) => {
+      const last = index === children.length - 1;
+      const indent = prefix + (last ? '    ' : '│   ');
+      return '\n' + prefix + (last ? '└── ' : '├── ') + buildTree(child, indent);
+    }).join('');
   };
 
   const executeCommand = (input: string) => {
     const trimmed = input.trim();
+    setCurrentInput('');
+    setHistoryIndex(-1);
     if (!trimmed) return;
 
     // Add to history
     setHistory(prev => [...prev, trimmed]);
-    setHistoryIndex(-1);
 
     // Show the command
-    addLine('input', getPrompt() + trimmed);
+    addLine('input', prompt + trimmed);
 
     // Parse command
     const parts = trimmed.split(/\s+/);
@@ -580,11 +534,11 @@ Use: open <project>, cat projects/<project>.md, code <project>, demo <project>`)
         break;
 
       case 'clear':
-        setLines([]);
+        clearTerminal();
         break;
 
       case 'pwd':
-        addLine('output', '/' + (currentDir.length === 0 ? '~' : '~/' + currentDir.join('/')));
+        addLine('output', currentPath);
         break;
 
       case 'ls': {
@@ -635,9 +589,9 @@ Use: open <project>, cat projects/<project>.md, code <project>, demo <project>`)
         const filePath = resolvePath(args[0], currentDir);
         const node = getNode(filePath);
         const project = findProject(args[0]);
+        if (project && node?.type !== 'directory') setSelectedProjectId(project.id);
         if (!node && project) {
-          setSelectedProjectId(project.id);
-          addLine('output', formatProjectSummary(project));
+          showProject(project);
         } else if (!node) {
           addLine('error', `cat: ${args[0]}: No such file or directory`);
         } else if (node.type === 'directory') {
@@ -649,35 +603,18 @@ Use: open <project>, cat projects/<project>.md, code <project>, demo <project>`)
       }
 
       case 'whoami':
-        const aboutNode = getNode(['about.txt']);
-        if (aboutNode?.content) {
-          addLine('output', aboutNode.content);
-        }
-        break;
-
-      case 'skills':
-        const skillsNode = getNode(['skills.txt']);
-        if (skillsNode?.content) {
-          addLine('output', skillsNode.content);
-        }
-        break;
-
       case 'experience':
-        const experienceNode = getNode(['experience', 'roles.log']);
-        if (experienceNode?.content) {
-          addLine('output', experienceNode.content);
-        }
-        break;
-
+      case 'skills':
       case 'contact':
-        const contactNode = getNode(['contact.txt']);
-        if (contactNode?.content) {
-          addLine('output', contactNode.content);
-        }
+      case 'resume': {
+        const file = cmd === 'experience' ? ['experience', 'roles.log'] : [cmd === 'whoami' ? 'about.txt' : `${cmd}.txt`];
+        const content = getNode(file)?.content;
+        if (content) setLines(prev => [...prev, { type: 'output', content, resumeDownload: cmd === 'resume' }]);
         break;
+      }
 
       case 'mailto':
-        window.open('mailto:owenfisher46@gmail.com', '_blank');
+        window.location.href = `mailto:${profile.email}`;
         addLine('success', 'Opening email client...');
         break;
 
@@ -691,13 +628,13 @@ Use: open <project>, cat projects/<project>.md, code <project>, demo <project>`)
 ║   Congratulations! You've discovered the secret command.      ║
 ║                                                               ║
 ║   Owen would love to work with you.                           ║
-║   Email: owenfisher46@gmail.com                               ║
-║   LinkedIn: linkedin.com/in/fisherowen                        ║
+║   Email: ${profile.email}                               ║
+║   LinkedIn: ${profile.linkedin.padEnd(48)}║
 ║                                                               ║
 ╚═══════════════════════════════════════════════════════════════╝
 `);
         } else {
-          addLine('error', `sudo: ${args[0]}: command not found`);
+          addLine('error', `sudo: ${args[0] || '(missing command)'}: command not found`);
         }
         break;
 
@@ -712,18 +649,18 @@ Use: open <project>, cat projects/<project>.md, code <project>, demo <project>`)
       case 'neofetch': {
         const hackathonCount = projects.filter(p => p.categories.includes('hackathon')).length;
         addLine('output', `
-         .oOOo.         visitor@owenfisher.dev
+         .oOOo.         visitor@${profile.host}
         oO    Oo        ──────────────────────────
        oO      Oo       OS:         Portfolio OS v2.0
-       oO      Oo       Host:       owenfisher.dev
+       oO      Oo       Host:       ${profile.host}
         oO    Oo        Kernel:     Next.js 15
          'oOOo'         Shell:      terminal.tsx
       .oOOOOOOOo.       Theme:      ${theme}
      oO          Oo     Uptime:     Since Jan 2025
                          ──────────────────────────
-                         Role:       Backend & Infra Engineer
-                         Location:   Vancouver, BC
-                         Education:  UBC Computer Science
+                         Role:       ${profile.role}
+                         Location:   ${profile.location}
+                         Education:  ${profile.education}
                          ──────────────────────────
                          Languages:  Python, TS, Java, C++, SQL
                          Backend:    FastAPI, Kafka, Postgres, Redis
@@ -743,7 +680,7 @@ Use: open <project>, cat projects/<project>.md, code <project>, demo <project>`)
           handleNpmRunDev();
         } else if (npmCmd === 'install' || npmCmd === 'i') {
           addLine('output', 'Installing dependencies...');
-          setTimeout(() => {
+          schedule(() => {
             addLine('success', `
 added 847 packages in 3.2s
 
@@ -752,7 +689,7 @@ added 847 packages in 3.2s
 `);
           }, 500);
         } else {
-          addLine('error', `npm: unknown command "${args[0]}"`);
+          addLine('error', `npm: unknown command "${npmCmd}"`);
         }
         break;
       }
@@ -768,28 +705,14 @@ added 847 packages in 3.2s
         break;
 
       case 'open': {
-        selectProject(args[0]);
+        selectProject(cmd, args[0]);
         break;
       }
 
       case 'code':
       case 'sandbox': {
-        const project = selectProject(args[0] || selectedProjectId, true);
+        const project = selectProject(cmd, args[0] || selectedProjectId);
         if (project) openProjectSandbox(project);
-        break;
-      }
-
-      case 'demo': {
-        const project = selectProject(args[0] || selectedProjectId, true);
-        if (!project) break;
-        if (project.terminalDemo) {
-          executeCommand(project.terminalDemo);
-        } else if (project.links.demo) {
-          addLine('success', `Opening live demo for ${project.title}...`);
-          window.open(project.links.demo, '_blank');
-        } else {
-          addLine('error', `demo: ${project.id} does not have a configured demo`);
-        }
         break;
       }
 
@@ -807,8 +730,7 @@ added 847 packages in 3.2s
         } else if (targetNode.type !== 'directory') {
           addLine('error', `tree: ${args[0]}: Not a directory`);
         } else {
-          const treeName = targetPath.length === 0 ? '.' : targetPath[targetPath.length - 1];
-          addLine('output', buildTree(targetNode, treeName));
+          addLine('output', buildTree(targetNode));
         }
         break;
       }
@@ -887,40 +809,29 @@ Pro tip: Never run 'rm -rf /' on a real system.
         break;
       }
 
-      case 'resume': {
-        const resumeNode = getNode(['resume.txt']);
-        if (resumeNode?.content) {
-          addLine('output', resumeNode.content);
-          addLine('success', 'Download PDF: https://owenfisher.dev/Owen_Fisher_Resume.pdf');
-        }
-        break;
-      }
-
       case 'theme': {
-        const themes = ['default', 'dracula', 'gruvbox', 'solarized'];
+        const resetAccent = () => {
+          document.documentElement.style.removeProperty('--accent');
+          try { localStorage.removeItem('terminal-accent'); } catch { /* Storage unavailable. */ }
+        };
         if (!args[0]) {
           addLine('output', `Current theme: ${theme}\nAvailable: ${themes.join(', ')}\n\nUsage:\n  theme <name>           Switch theme\n  theme accent <color>   Set custom accent color (hex or name)`);
         } else if (args[0] === 'accent') {
           const color = args[1];
-          if (!color) {
+          if (!color || !isAccent(color)) {
             addLine('error', 'Usage: theme accent <color>  (e.g. #ff6600, cyan, hotpink)');
           } else {
             document.documentElement.style.setProperty('--accent', color);
-            document.documentElement.style.setProperty('--accent-glow', `${color}26`);
-            localStorage.setItem('terminal-accent', color);
+            try { localStorage.setItem('terminal-accent', color); } catch { /* Storage unavailable. */ }
             addLine('success', `Accent color set to '${color}'`);
           }
         } else if (args[0] === 'reset') {
-          document.documentElement.style.removeProperty('--accent');
-          document.documentElement.style.removeProperty('--accent-glow');
-          localStorage.removeItem('terminal-accent');
+          resetAccent();
           addLine('success', 'Accent color reset to theme default');
         } else if (themes.includes(args[0].toLowerCase())) {
           const newTheme = args[0].toLowerCase();
           setTheme(newTheme);
-          document.documentElement.style.removeProperty('--accent');
-          document.documentElement.style.removeProperty('--accent-glow');
-          localStorage.removeItem('terminal-accent');
+          resetAccent();
           addLine('success', `Theme changed to '${newTheme}'`);
         } else {
           addLine('error', `theme: '${args[0]}' not found. Available: ${themes.join(', ')}\nOr try: theme accent <color>`);
@@ -928,67 +839,70 @@ Pro tip: Never run 'rm -rf /' on a real system.
         break;
       }
 
+      case 'demo':
       case 'run': {
-        if (args[0] === 'cortex' || args[0] === 'recruit') {
-          const demoProject = findProject(args[0]);
-          if (!demoProject) {
-            addLine('error', `run: project '${args[0]}' not found`);
-            break;
+        const target = args[0] || (cmd === 'demo' ? selectedProjectId : undefined);
+        const demoProject = findProject(target);
+        if (!demoProject) {
+          addLine('error', `${cmd}: ${target ? `unknown target '${target}'` : 'missing target'}. Try: ${demoTargets.map(id => 'run ' + id).join(', ')}`);
+          break;
+        }
+        setSelectedProjectId(demoProject.id);
+        if (!demoProject.terminalDemo) {
+          if (cmd === 'demo' && demoProject.links.demo) {
+            addLine('success', `Opening live demo for ${demoProject.title}...`);
+            window.open(demoProject.links.demo, '_blank', 'noopener,noreferrer');
+          } else {
+            addLine('error', `${cmd}: no ${cmd === 'run' ? 'terminal ' : ''}demo for ${demoProject.title}`);
           }
-          setSelectedProjectId(demoProject.id);
+          break;
+        }
+        cancelPending();
+        if (demoProject.id !== 'flux') {
           addLine('ascii', `
   ╔═══════════════════════════════════════╗
   ║          ${demoProject.title.toUpperCase().padEnd(27)}║
   ╚═══════════════════════════════════════╝`);
           demoProject.visual.lines.forEach((line, index) => {
-            setTimeout(() => addLine('output', line), (index + 1) * 350);
+            schedule(() => addLine('output', line), (index + 1) * 350);
           });
-          setTimeout(() => {
+          schedule(() => {
             if (demoProject.links.github) {
               addLine('output', `\n  GitHub: ${demoProject.links.github}`);
             }
           }, (demoProject.visual.lines.length + 1) * 350);
-          break;
-        }
-
-        if (args[0] === 'flux') {
-          setSelectedProjectId('flux');
+        } else {
           // Flux pipeline demo
           addLine('ascii', `
   ╔═══════════════════════════════════════╗
   ║          FLUX DATA PIPELINE           ║
   ╚═══════════════════════════════════════╝`);
 
-          const steps = [
-            { delay: 400, type: 'output' as const, msg: '[compose] Starting postgres, redis, kafka, prometheus, grafana...' },
-            { delay: 800, type: 'success' as const, msg: '[compose] ✓ PostgreSQL    :5432  ready' },
-            { delay: 1200, type: 'success' as const, msg: '[compose] ✓ Redis         :6379  ready' },
-            { delay: 1600, type: 'success' as const, msg: '[compose] ✓ Kafka         :9092  topic=market_trades' },
-            { delay: 2000, type: 'success' as const, msg: '[api]     ✓ FastAPI       :8000  /health ok' },
-            { delay: 2600, type: 'output' as const, msg: '\n[ingest] Coinbase + Kraken adapters normalizing trades' },
-            { delay: 3000, type: 'output' as const, msg: `[trade] ${new Date().toISOString()} exchange=coinbase product=BTC-USD px=102438.12 qty=0.018` },
-            { delay: 3300, type: 'output' as const, msg: `[trade] ${new Date().toISOString()} exchange=kraken   product=ETH-USD px=3921.45 qty=0.420` },
-            { delay: 3700, type: 'output' as const, msg: '\n[kafka] Fan-out consumers: raw, candles, indicators' },
-            { delay: 4100, type: 'output' as const, msg: '  raw-consumer        committed offset 18,244  lag 0' },
-            { delay: 4400, type: 'output' as const, msg: '  ticker-consumer     wrote OHLCV candle -> postgres' },
-            { delay: 4700, type: 'output' as const, msg: '  indicator-consumer  wrote SMA/RSI/EMA -> redis' },
-            { delay: 5200, type: 'output' as const, msg: '\n[prometheus] scrape targets up: ingestion, consumer, api' },
-            { delay: 5500, type: 'output' as const, msg: '  api_latency_p95_ms=24  dlq_total=0  consumer_lag=0' },
-            { delay: 6000, type: 'success' as const, msg: '\n[smoke] GET /markets -> 200' },
-            { delay: 6300, type: 'success' as const, msg: '[smoke] GET /candles/BTC-USD/1m?exchange=demo -> 200' },
-            { delay: 6600, type: 'success' as const, msg: '[smoke] WS /indicators/BTC-USD -> streaming' },
-            { delay: 7200, type: 'success' as const, msg: '\n[pipeline] Status: healthy, observable, replay-safe' },
-            { delay: 9000, type: 'output' as const, msg: '\n  GitHub: https://github.com/obro79/Flux' },
+          const steps: { delay: number; type: TerminalLine['type']; msg: string }[] = [
+            { delay: 400, type: 'output', msg: '[compose] Starting postgres, redis, kafka, prometheus, grafana...' },
+            { delay: 800, type: 'success', msg: '[compose] ✓ PostgreSQL    :5432  ready' },
+            { delay: 1200, type: 'success', msg: '[compose] ✓ Redis         :6379  ready' },
+            { delay: 1600, type: 'success', msg: '[compose] ✓ Kafka         :9092  topic=market_trades' },
+            { delay: 2000, type: 'success', msg: '[api]     ✓ FastAPI       :8000  /health ok' },
+            { delay: 2600, type: 'output', msg: '\n[ingest] Coinbase + Kraken adapters normalizing trades' },
+            { delay: 3000, type: 'output', msg: `[trade] ${new Date().toISOString()} exchange=coinbase product=BTC-USD px=102438.12 qty=0.018` },
+            { delay: 3300, type: 'output', msg: `[trade] ${new Date().toISOString()} exchange=kraken   product=ETH-USD px=3921.45 qty=0.420` },
+            { delay: 3700, type: 'output', msg: '\n[kafka] Fan-out consumers: raw, candles, indicators' },
+            { delay: 4100, type: 'output', msg: '  raw-consumer        committed offset 18,244  lag 0' },
+            { delay: 4400, type: 'output', msg: '  ticker-consumer     wrote OHLCV candle -> postgres' },
+            { delay: 4700, type: 'output', msg: '  indicator-consumer  wrote SMA/RSI/EMA -> redis' },
+            { delay: 5200, type: 'output', msg: '\n[prometheus] scrape targets up: ingestion, consumer, api' },
+            { delay: 5500, type: 'output', msg: '  api_latency_p95_ms=24  dlq_total=0  consumer_lag=0' },
+            { delay: 6000, type: 'success', msg: '\n[smoke] GET /markets -> 200' },
+            { delay: 6300, type: 'success', msg: '[smoke] GET /candles/BTC-USD/1m?exchange=demo -> 200' },
+            { delay: 6600, type: 'success', msg: '[smoke] WS /indicators/BTC-USD -> streaming' },
+            { delay: 7200, type: 'success', msg: '\n[pipeline] Status: healthy, observable, replay-safe' },
+            { delay: 9000, type: 'output', msg: `\n  GitHub: ${demoProject.links.github}` },
           ];
 
           steps.forEach(step => {
-            const t = setTimeout(() => addLine(step.type, step.msg), step.delay);
-            if (!fluxDemoRef.current) fluxDemoRef.current = t;
+            schedule(() => addLine(step.type, step.msg), step.delay);
           });
-        } else if (args[0]) {
-          addLine('error', `run: unknown target '${args[0]}'. Try: run flux, run cortex, run recruit`);
-        } else {
-          addLine('error', 'run: missing target. Try: run flux, run cortex, run recruit');
         }
         break;
       }
@@ -997,7 +911,7 @@ Pro tip: Never run 'rm -rf /' on a real system.
         if (args[0] === 'blame') {
           addLine('output', `
 commit a1b2c3d (HEAD -> main)
-Author: Owen Fisher <owenfisher46@gmail.com>
+Author: ${profile.name} <${profile.email}>
 Date:   ${new Date().toDateString()}
 
     Made this awesome portfolio you're looking at right now
@@ -1015,16 +929,23 @@ nothing to commit, working tree clean
 `);
         } else if (args[0] === 'log') {
           addLine('output', 'Fetching recent GitHub activity...');
-          fetch('https://api.github.com/users/obro79/events/public?per_page=10')
-            .then(res => res.json())
+          activity.current?.abort();
+          const controller = new AbortController();
+          activity.current = controller;
+          fetch(`https://api.github.com/users/${profile.githubUsername}/events/public?per_page=10`, { signal: controller.signal })
+            .then(res => {
+              if (!res.ok) throw new Error(res.statusText);
+              return res.json();
+            })
             .then((events: any[]) => {
+              if (controller.signal.aborted) return;
               const formatted = events.slice(0, 10).map(event => {
                 const date = new Date(event.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-                const repo = event.repo.name.replace('obro79/', '');
+                const repo = event.repo.name.replace(`${profile.githubUsername}/`, '');
                 let action = event.type;
                 if (event.type === 'PushEvent') {
                   const commits = event.payload?.commits?.length || 0;
-                  action = `pushed ${commits} commit(s)`;
+                  action = commits ? `pushed ${commits} commit(s)` : 'pushed changes';
                 } else if (event.type === 'CreateEvent') {
                   action = `created ${event.payload?.ref_type || 'ref'}`;
                 } else if (event.type === 'PullRequestEvent') {
@@ -1045,10 +966,11 @@ nothing to commit, working tree clean
               addLine('output', header + '\n' + (formatted || '  No recent activity'));
             })
             .catch(() => {
+              if (controller.signal.aborted) return;
               addLine('error', 'Failed to fetch GitHub activity. Try again later.');
             });
         } else {
-          addLine('error', `git: '${args[0]}' is not available in this terminal`);
+          addLine('error', `git: '${args[0] || '(missing command)'}' is not available in this terminal`);
         }
         break;
       }
@@ -1084,6 +1006,7 @@ nothing to commit, working tree clean
         break;
 
       case 'snake':
+        cancelPending();
         startSnakeGame();
         break;
 
@@ -1091,16 +1014,18 @@ nothing to commit, working tree clean
         const suggestion = suggestCommand(cmd);
         addLine('error', `${cmd}: command not found.${suggestion ? ` Did you mean '${suggestion}'?` : ''} Type 'help' for available commands.`);
     }
-
-    setCurrentInput('');
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return;
     if (e.key === 'Enter') {
+      // A cached sandbox can focus its Close button during this same keydown.
+      e.preventDefault();
       executeCommand(currentInput);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       if (history.length > 0) {
+        if (historyIndex === -1) draft.current = currentInput;
         const newIndex = historyIndex < history.length - 1 ? historyIndex + 1 : historyIndex;
         setHistoryIndex(newIndex);
         setCurrentInput(history[history.length - 1 - newIndex] || '');
@@ -1113,98 +1038,67 @@ nothing to commit, working tree clean
         setCurrentInput(history[history.length - 1 - newIndex] || '');
       } else if (historyIndex === 0) {
         setHistoryIndex(-1);
-        setCurrentInput('');
+        setCurrentInput(draft.current);
       }
-    } else if (e.key === 'Tab') {
+    } else if (e.key === 'Tab' && !e.shiftKey && currentInput) {
       e.preventDefault();
       const parts = currentInput.split(/\s+/);
       const lastPart = parts[parts.length - 1] || '';
 
-      const getCommonPrefix = (arr: string[]): string => {
-        if (arr.length === 0) return '';
-        let prefix = arr[0];
-        for (let i = 1; i < arr.length; i++) {
-          while (!arr[i].startsWith(prefix)) {
-            prefix = prefix.slice(0, -1);
-          }
-        }
-        return prefix;
-      };
-
-      if (parts.length <= 1) {
-        // Command completion
-        const matches = COMMANDS.filter(c => c.startsWith(lastPart));
-        if (matches.length === 1) {
-          setCurrentInput(matches[0] + ' ');
-        } else if (matches.length > 1) {
-          addLine('output', matches.join('  '));
-          const prefix = getCommonPrefix(matches);
-          if (prefix.length > lastPart.length) setCurrentInput(prefix);
-        }
-      } else if (['open', 'code', 'sandbox', 'demo', 'run'].includes(parts[0])) {
-        const matches = projects.map(project => project.id).filter(id => id.startsWith(lastPart));
-        if (matches.length === 1) {
-          parts[parts.length - 1] = matches[0];
-          setCurrentInput(parts.join(' '));
-        } else if (matches.length > 1) {
-          addLine('output', matches.join('  '));
-        }
+      const command = parts[0].toLowerCase();
+      let matches: string[];
+      if (parts.length === 1) {
+        matches = COMMANDS.filter(name => name.startsWith(lastPart));
+      } else if (['open', 'code', 'sandbox', 'demo', 'run'].includes(command)) {
+        const candidates = command === 'run' ? demoTargets : projects
+          .filter(p => command !== 'demo' || p.terminalDemo || p.links.demo)
+          .map(p => p.id);
+        matches = candidates.filter(id => id.startsWith(lastPart));
       } else {
-        // Path completion
-        const pathParts = lastPart.split('/');
-        const partial = pathParts.pop() || '';
-        const dirPath = pathParts.length > 0
-          ? resolvePath(pathParts.join('/'), currentDir)
-          : currentDir;
-        const items = listDirectory(dirPath);
-        const matches = items.filter(item => item.startsWith(partial));
-
-        // For cd, filter to directories only
-        const filtered = parts[0] === 'cd'
-          ? matches.filter(m => getNode([...dirPath, m])?.type === 'directory')
-          : matches;
-
-        if (filtered.length === 1) {
-          const match = filtered[0];
-          const isDir = getNode([...dirPath, match])?.type === 'directory';
-          const completed = pathParts.length > 0
-            ? pathParts.join('/') + '/' + match
-            : match;
-          parts[parts.length - 1] = completed + (isDir ? '/' : '');
-          setCurrentInput(parts.join(' '));
-        } else if (filtered.length > 1) {
-          addLine('output', filtered.join('  '));
-          const prefix = getCommonPrefix(filtered);
-          if (prefix.length > partial.length) {
-            const completed = pathParts.length > 0
-              ? pathParts.join('/') + '/' + prefix
-              : prefix;
-            parts[parts.length - 1] = completed;
-            setCurrentInput(parts.join(' '));
-          }
-        }
+        const base = lastPart.slice(0, lastPart.lastIndexOf('/') + 1);
+        const dir = resolvePath(base, currentDir);
+        matches = listDirectory(dir).flatMap(name => {
+          const path = base + name;
+          if (!path.startsWith(lastPart)) return [];
+          const isDir = getNode([...dir, name])?.type === 'directory';
+          if (command === 'cd' && !isDir) return [];
+          return [path + (isDir ? '/' : '')];
+        });
       }
+      if (matches.length === 0) return;
+      let completion = matches[0];
+      if (matches.length > 1) {
+        addLine('output', matches.join('  '));
+        while (!matches.every(name => name.startsWith(completion))) {
+          completion = completion.slice(0, -1);
+        }
+      } else if (parts.length === 1) {
+        completion += ' ';
+      }
+      parts[parts.length - 1] = completion;
+      setCurrentInput(parts.join(' '));
     } else if (e.key === 'l' && e.ctrlKey) {
       e.preventDefault();
-      setLines([]);
+      clearTerminal();
     } else if (e.key === 'c' && e.ctrlKey) {
       e.preventDefault();
-      addLine('input', getPrompt() + currentInput + '^C');
+      cancelPending();
+      setHistoryIndex(-1);
+      addLine('input', prompt + currentInput + '^C');
       setCurrentInput('');
     }
   };
 
   const handleContainerClick = () => {
-    inputRef.current?.focus();
+    if (window.getSelection()?.type === 'Range') return;
+    (boardRef.current || inputRef.current)?.focus();
   };
 
   // Render StackBlitz if active
   if (stackblitzProject && stackblitzProject.stackblitz) {
     return (
       <StackBlitzEmbed
-        repo={stackblitzProject.stackblitz.repo}
-        openFile={stackblitzProject.stackblitz.openFile}
-        startScript={stackblitzProject.stackblitz.startScript}
+        {...stackblitzProject.stackblitz}
         onClose={() => setStackblitzProject(null)}
       />
     );
@@ -1212,6 +1106,8 @@ nothing to commit, working tree clean
 
   return (
     <div
+      role="main"
+      aria-label="Interactive terminal"
       className={`terminal-view ${isFullscreen ? 'terminal-fullscreen' : ''}`}
       onClick={handleContainerClick}
       ref={containerRef}
@@ -1221,7 +1117,7 @@ nothing to commit, working tree clean
           <div className="terminal-dots">
             <button
               className="terminal-dot red"
-              onClick={(e) => { e.stopPropagation(); handleClose(); }}
+              onClick={(e) => { e.stopPropagation(); onClose?.(); }}
               title="Exit to GUI mode"
               aria-label="Close terminal"
             />
@@ -1232,14 +1128,14 @@ nothing to commit, working tree clean
               aria-label="Toggle fullscreen"
             />
           </div>
-          <span className="terminal-title">visitor@owenfisher.dev — terminal</span>
+          <h1 className="terminal-title">visitor@{profile.host} — terminal</h1>
         </div>
 
         <div className="terminal-workspace">
           <div className="terminal-body" ref={outputRef}>
             {isPlayingSnake ? (
               <div className="terminal-output">
-                <div className="terminal-line term-accent terminal-line-pre">
+                <div ref={boardRef} tabIndex={0} onKeyDown={handleSnakeKeyDown} className="terminal-line term-accent terminal-line-pre">
                   {renderSnakeBoard()}
                 </div>
               </div>
@@ -1249,9 +1145,19 @@ nothing to commit, working tree clean
                   {lines.map((line, index) => (
                     <div
                       key={index}
-                      className={`terminal-line ${line.type === 'error' ? 'term-error' : ''} ${line.type === 'success' ? 'term-success' : ''} ${line.type === 'ascii' ? 'term-accent' : ''}`}
+                      aria-hidden={line.content === ASCII_NAME || undefined}
+                      className={`terminal-line ${line.content === ASCII_NAME ? 'terminal-ascii' : ''} ${line.type === 'error' ? 'term-error' : ''} ${line.type === 'success' ? 'term-success' : ''} ${line.type === 'ascii' ? 'term-accent' : ''}`}
                     >
                       {line.type === 'ascii' ? line.content : linkifyText(line.content)}
+                      {line.resumeDownload && (
+                        <a
+                          className="terminal-link"
+                          download="Owen_Fisher_Resume.txt"
+                          href={`data:text/plain;charset=utf-8,${encodeURIComponent(line.content)}`}
+                        >
+                          Download résumé (.txt)
+                        </a>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1259,18 +1165,20 @@ nothing to commit, working tree clean
                 <div className="terminal-input-line">
                   <span className="terminal-prompt">visitor</span>
                   <span className="terminal-separator">@</span>
-                  <span className="terminal-path">owenfisher.dev</span>
+                  <span className="terminal-path">{profile.host}</span>
                   <span className="terminal-separator">:</span>
-                  <span className="terminal-path">{currentDir.length === 0 ? '~' : '~/' + currentDir.join('/')}</span>
+                  <span className="terminal-path">{currentPath}</span>
                   <span className="terminal-separator">$ </span>
                   <input
                     ref={inputRef}
                     type="text"
                     className="terminal-input"
+                    aria-label="Terminal command"
                     value={currentInput}
                     onChange={(e) => setCurrentInput(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    autoFocus
+                    autoCapitalize="off"
+                    autoCorrect="off"
                     spellCheck={false}
                     autoComplete="off"
                   />

@@ -16,3 +16,7 @@ yarn-error.log*
 .next/
 .gstack/
 tsconfig.tsbuildinfo
+
+# Playwright results
+/test-results/
+/playwright-report/

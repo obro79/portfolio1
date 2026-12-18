@@ -1,131 +1,137 @@
-import { useState, useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
+import SectionHeader from './SectionHeader';
 
-interface CryptoPrice {
-  symbol: string;
+interface Quote {
   price: number;
-  prevPrice: number;
-  open24h: number;
+  open: number;
+  direction: string;
 }
 
-const PRODUCT_IDS = ['BTC-USD', 'ETH-USD', 'SOL-USD', 'DOGE-USD'];
-const DISPLAY_SYMBOLS: Record<string, string> = {
-  'BTC-USD': 'BTC',
-  'ETH-USD': 'ETH',
-  'SOL-USD': 'SOL',
-  'DOGE-USD': 'DOGE',
-};
+const RETRY_MS = 3000;
+const PRODUCTS = ['BTC-USD', 'ETH-USD', 'SOL-USD', 'DOGE-USD'];
+
+function parsePrice(input: unknown) {
+  if (typeof input !== 'number' && typeof input !== 'string') return;
+  const value = Number(input);
+  if (value > 0 && Number.isFinite(value)) return value;
+}
+
+function formatPrice(value: number) {
+  const digits = value < 1 ? 5 : 2;
+  return '$' + value.toLocaleString('en-US', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+}
 
 export default function MarketTicker() {
-  const [prices, setPrices] = useState<Record<string, CryptoPrice>>({});
-  const [connected, setConnected] = useState(false);
-  const wsRef = useRef<WebSocket | null>(null);
+  const [quotes, setQuotes] = useState<Record<string, Quote>>({});
+  const [status, setStatus] = useState('Connecting');
 
   useEffect(() => {
-    function connect() {
-      const ws = new WebSocket('wss://ws-feed.exchange.coinbase.com');
-      wsRef.current = ws;
+    let socket: WebSocket | undefined;
+    let timer: number;
+    let stopped = false;
+    let delay = RETRY_MS;
 
-      ws.onopen = () => {
-        setConnected(true);
-        ws.send(JSON.stringify({
-          type: 'subscribe',
-          product_ids: PRODUCT_IDS,
-          channels: ['ticker'],
-        }));
-      };
-
-      ws.onmessage = (event) => {
-        const data = JSON.parse(event.data);
-        if (data.type !== 'ticker') return;
-
-        const productId = data.product_id as string;
-        const price = parseFloat(data.price);
-        const open24h = parseFloat(data.open_24h);
-
-        setPrices((prev) => ({
-          ...prev,
-          [productId]: {
-            symbol: DISPLAY_SYMBOLS[productId] || productId,
-            price,
-            prevPrice: prev[productId]?.price ?? price,
-            open24h,
-          },
-        }));
-      };
-
-      ws.onclose = () => {
-        setConnected(false);
-        // Reconnect after 3s
-        setTimeout(connect, 3000);
-      };
-
-      ws.onerror = () => {
-        ws.close();
-      };
+    function reconnect() {
+      window.clearTimeout(timer);
+      if (stopped) return;
+      setStatus('Reconnecting');
+      setQuotes({});
+      timer = window.setTimeout(connect, delay);
+      delay = Math.min(delay * 2, 60000);
     }
 
-    connect();
+    function connect() {
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket('wss://ws-feed.exchange.coinbase.com');
+      } catch {
+        reconnect();
+        return;
+      }
+      socket = ws;
+      timer = window.setTimeout(() => ws.close(), 20000);
+      ws.onopen = () => {
+        if (stopped) return ws.close();
+        ws.send(JSON.stringify({ type: 'subscribe', product_ids: PRODUCTS, channels: ['ticker'] }));
+      };
+      ws.onmessage = (event) => {
+        if (stopped) return;
+        let data;
+        try {
+          data = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        if (data?.type === 'error') ws.close();
+        if (data?.type !== 'ticker' || !PRODUCTS.includes(data.product_id)) return;
+        const id = data.product_id;
+        const price = parsePrice(data.price);
+        const open = parsePrice(data.open_24h);
+        if (!price || !open) return;
 
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => ws.close(), 60000);
+        delay = RETRY_MS;
+        setStatus('Live');
+        setQuotes((prev) => {
+          const last = prev[id]?.price ?? price;
+          const direction = price > last ? 'up' : price < last ? 'down' : '';
+          return { ...prev, [id]: { price, open, direction } };
+        });
+      };
+      ws.onerror = () => ws.close();
+      ws.onclose = reconnect;
+    }
+
+    // A hidden portfolio can resume with its previous state after a terminal demo.
+    setStatus('Connecting');
+    setQuotes({});
+    connect();
     return () => {
-      wsRef.current?.close();
+      stopped = true;
+      window.clearTimeout(timer);
+      // A connection in progress closes in onopen, before subscribing.
+      if (socket?.readyState === WebSocket.OPEN) socket.close();
     };
   }, []);
 
-  const entries = PRODUCT_IDS.map((id) => prices[id]).filter(Boolean);
-
-  if (entries.length === 0) {
-    return (
-      <div className="market-section fade-in-section">
-        <div className="section-header">
-          <p className="section-command">ws connect coinbase</p>
-          <h2 className="section-title">Live Markets</h2>
-        </div>
-        <div className="market-grid">
-          <p className="market-connecting">Connecting to Coinbase WebSocket...</p>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="market-section fade-in-section">
-      <div className="section-header">
-        <p className="section-command">ws connect coinbase</p>
-        <h2 className="section-title">Live Markets</h2>
+    <div className="market-section">
+      <SectionHeader title="Live Markets" command="run flux" />
+      <div className="activity-meta">
+        <span>Coinbase Exchange · USD</span>
+        <span role="status" className="feed-state" data-live={status === 'Live'}>{status}</span>
       </div>
-      <div className="market-status">
-        <span className={`status-dot ${connected ? 'live' : ''}`} />
-        <span className="market-status-text">
-          {connected ? 'LIVE' : 'RECONNECTING'}
-        </span>
-      </div>
-      <div className="market-grid">
-        {entries.map((entry) => {
-          const change = entry.open24h ? ((entry.price - entry.open24h) / entry.open24h) * 100 : 0;
-          const direction = entry.price > entry.prevPrice ? 'up' : entry.price < entry.prevPrice ? 'down' : '';
-
-          return (
-            <div key={entry.symbol} className={`market-card ${direction}`}>
-              <div className="market-card-header">
-                <span className="market-symbol">{entry.symbol}</span>
-                <span className={`market-change ${change >= 0 ? 'positive' : 'negative'}`}>
-                  {change >= 0 ? '+' : ''}{change.toFixed(2)}%
-                </span>
-              </div>
-              <div className={`market-price ${direction}`}>
-                ${entry.price.toLocaleString(undefined, {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}
-              </div>
-              <div className="market-open">
-                <span className="market-open-text">
-                  24h open: ${entry.open24h.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
-              </div>
-            </div>
-          );
-        })}
+      <div className="market-scroll" role="region" aria-label="Market quotes" tabIndex={0}>
+        <table className="market-table" aria-label="Coinbase prices in US dollars">
+          <thead>
+            <tr>
+              <th scope="col">Asset</th>
+              <th scope="col">Price</th>
+              <th scope="col">24h open</th>
+              <th scope="col">24h %</th>
+            </tr>
+          </thead>
+          <tbody>
+            {PRODUCTS.map((id) => {
+              const quote = quotes[id];
+              const change = quote ? (quote.price / quote.open - 1) * 100 : null;
+              return (
+                <tr key={id}>
+                  <th scope="row">{id.split('-')[0]}</th>
+                  <td className={quote?.direction}>{quote ? formatPrice(quote.price) : '—'}</td>
+                  <td>{quote ? formatPrice(quote.open) : '—'}</td>
+                  <td className={change ? (change > 0 ? 'up' : 'down') : ''}>
+                    {change === null ? '—' : `${change > 0 ? '+' : ''}${change.toFixed(2)}%`}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
     </div>
   );

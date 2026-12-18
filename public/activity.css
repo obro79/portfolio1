@@ -1,0 +1,190 @@
+.activity-meta,
+.contrib-calendar,
+.market-table {
+  color: var(--text-dim);
+  font: 0.8125rem/1.5 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.activity-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-bottom: 16px;
+}
+
+.activity-meta strong {
+  color: var(--text);
+}
+
+.activity-meta a,
+.activity-meta button {
+  color: var(--accent);
+}
+
+.activity-meta button {
+  font: inherit;
+  padding: 4px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.contrib-calendar {
+  --cell: clamp(.75rem, 1.4vw, 1rem);
+  --gap: 3px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  font-size: 0.75rem;
+  line-height: 1;
+  color: var(--text-muted);
+}
+
+.contrib-weekdays,
+.contrib-week {
+  display: grid;
+  grid-template-rows: 1.375rem repeat(7, var(--cell));
+  gap: var(--gap);
+}
+
+.contrib-week {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.contrib-weekdays {
+  align-items: center;
+}
+
+.contrib-weekdays::before {
+  content: '';
+}
+
+/* Anchor the horizontal viewport at the latest week, keeping dates chronological. */
+.contrib-scroll {
+  overflow-x: auto;
+  direction: rtl;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  padding-bottom: 6px;
+}
+
+.contrib-grid {
+  width: min-content;
+  min-width: 100%;
+  display: grid;
+  direction: ltr;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(.75rem, 1fr);
+  gap: var(--gap);
+}
+
+/* Make the horizontally scrollable calendar easier to tap on touchscreens. */
+@media (pointer: coarse) {
+  .contrib-calendar { --cell: 24px; }
+  .contrib-grid { grid-auto-columns: minmax(var(--cell), 1fr); }
+}
+
+.contrib-day {
+  padding: 0;
+  border-radius: 2px;
+}
+
+.contrib-day[data-level="0"] { background: var(--border); }
+.contrib-day[data-level="1"] { background: color-mix(in srgb, var(--accent) 24%, var(--border)); }
+.contrib-day[data-level="2"] { background: color-mix(in srgb, var(--accent) 46%, var(--border)); }
+.contrib-day[data-level="3"] { background: color-mix(in srgb, var(--accent) 72%, var(--border)); }
+.contrib-day[data-level="4"] { background: var(--accent); }
+
+.contrib-detail,
+.contrib-calendar:focus-within + .contrib-footer .contrib-updated {
+  display: none;
+}
+
+.contrib-calendar:focus-within + .contrib-footer .contrib-detail {
+  display: inline;
+}
+
+button.contrib-day:focus,
+button.contrib-day:hover {
+  outline-offset: -1px;
+  outline: 1px solid var(--text);
+}
+
+.contrib-footer {
+  margin: 8px 0 0;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.contrib-legend,
+.feed-state {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.contrib-legend .contrib-day {
+  width: 11px;
+  height: 11px;
+}
+
+.feed-state::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.feed-state[data-live="true"]::before {
+  background: var(--success);
+}
+
+.market-scroll {
+  overflow-x: auto;
+}
+
+.market-table {
+  min-width: 40ch;
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  text-align: right;
+  font-size: clamp(0.6875rem, 3.2vw, 0.9375rem);
+}
+
+.market-table th,
+.market-table td {
+  padding: 12px 0;
+  border-block: 1px solid var(--border);
+}
+
+.market-table thead th {
+  color: var(--text-muted);
+  font-size: min(1em, 0.8125rem);
+  font-weight: 400;
+}
+
+.market-table th:first-child {
+  width: 17%;
+  text-align: left;
+}
+
+.market-table th:last-child {
+  width: 22%;
+}
+
+.market-table tbody th,
+.market-table td:nth-child(2) {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.market-table tbody tr:hover {
+  background: var(--bg-surface);
+}
+
+.market-table tbody td.up { color: var(--success); }
+.market-table tbody td.down { color: var(--error); }

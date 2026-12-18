@@ -1,26 +1,30 @@
-interface ModeToggleProps {
-  mode: 'standard' | 'terminal';
-  onModeChange: (mode: 'standard' | 'terminal') => void;
+import Icon from './Icon';
+
+export type ViewMode = 'standard' | 'terminal';
+
+export interface ModeToggleProps {
+  mode: ViewMode;
+  onModeChange: (mode: ViewMode) => void;
 }
 
 export default function ModeToggle({ mode, onModeChange }: ModeToggleProps) {
   return (
-    <div className="mode-toggle">
+    <div className="mode-toggle" role="group" aria-label="View mode">
       <button
-        className={mode === 'standard' ? 'active' : ''}
+        aria-pressed={mode === 'standard'}
+        aria-label="Portfolio"
         onClick={() => onModeChange('standard')}
-        title="Portfolio view — projects, experience, contact"
-        aria-label="Switch to portfolio view"
       >
-        Portfolio
+        <Icon name="portfolio" size={16} />
+        <span>Portfolio</span>
       </button>
       <button
-        className={mode === 'terminal' ? 'active' : ''}
+        aria-pressed={mode === 'terminal'}
+        aria-label="Terminal"
         onClick={() => onModeChange('terminal')}
-        title="Terminal view — interactive CLI"
-        aria-label="Switch to terminal view"
       >
-        Terminal
+        <Icon name="terminal" size={16} />
+        <span>Terminal</span>
       </button>
     </div>
   );
