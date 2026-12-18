@@ -200,6 +200,9 @@ test('shell paths, completion, history, project links and résumé stay usable',
   await expect(last).toContainText('command not found');
   await expect(input).toBeFocused();
   await expect(input).toHaveCSS('box-shadow', 'none');
+  const prompt = page.locator('.terminal-input-line').getByText('$', { exact: true });
+  await expect(prompt).toHaveCSS('color', await input.evaluate(el => getComputedStyle(el).caretColor));
+  await expect(prompt).toHaveCSS('font-weight', '700');
   await enter('cd projects');
   await input.fill('cat /abo');
   await input.press('Tab');
