@@ -9,7 +9,7 @@ const StackBlitzEmbed = dynamic(() => import('./StackBlitzEmbed'), { ssr: false 
 
 interface TerminalLine {
   type: 'input' | 'output' | 'error' | 'success' | 'ascii';
-  content: string;
+  content: string | React.ReactElement;
   resumeDownload?: boolean;
 }
 
@@ -49,19 +49,36 @@ const ASCII_NAME = ` ██████╗ ██╗    ██╗█████
 ╚██████╔╝╚███╔███╔╝███████╗██║ ╚████║    ██║     ██║███████║██║  ██║███████╗██║  ██║
  ╚═════╝  ╚══╝╚══╝ ╚══════╝╚═╝  ╚═══╝    ╚═╝     ╚═╝╚══════╝╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝`;
 
-const WELCOME_TEXT = `
-Welcome to ${profile.name}'s interactive terminal portfolio.
+function CommandExamples({ rows, help = false }: { rows: [string, string][]; help?: boolean }) {
+  return (
+    <dl className={help ? 'terminal-examples terminal-examples-help' : 'terminal-examples'}>
+      {rows.map(([command, description]) => (
+        <div key={command}>
+          <dt>{command}</dt>
+          <dd>{description}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
-Try these:
-  projects          Browse backend and infrastructure work
-  open flux         Inspect a project in the TUI preview
-  code echome       Open source in a StackBlitz sandbox
-  run flux          Replay a pipeline trace
-  neofetch          System info, terminal-style
-
-Switch to Portfolio view (top right) for projects, experience, and contact.
-Type 'help' for the full command list.
-`;
+const WELCOME = (
+  <div className="terminal-guide">
+    <p>Welcome to {profile.name}&apos;s interactive terminal portfolio.</p>
+    <p><strong>Try these:</strong></p>
+    <CommandExamples rows={[
+      ['projects', 'Browse backend and infrastructure work'],
+      ['open flux', 'Inspect a project in the TUI preview'],
+      ['code echome', 'Open source in a StackBlitz sandbox'],
+      ['run flux', 'Replay a pipeline trace'],
+      ['neofetch', 'System info, terminal-style'],
+    ]} />
+    <p>
+      Switch to Portfolio view (top right) for projects, experience, and contact.<br />
+      Type &apos;help&apos; for the full command list.
+    </p>
+  </div>
+);
 
 // Helper function to convert URLs in text to clickable links
 function linkifyText(text: string): (string | React.ReactElement)[] {
@@ -95,22 +112,27 @@ const COMMANDS = [
   'projects', 'open', 'code', 'sandbox', 'demo', 'skills', 'experience',
 ];
 
-const HELP_TEXT = `
-COOL STUFF
-  projects         Browse project files           open <project>   Select project
-  code <project>   Open source sandbox            demo <project>   Run or open demo
-  run flux         Pipeline trace                 run cortex       Backend validation trace
-  run recruit      Application pipeline trace     neofetch         System info
-  theme <name>     Switch theme                   git log          GitHub activity
-
-NAVIGATE                                         PORTFOLIO
-  ls / cd / cat / pwd / tree                       whoami  contact  resume  skills
-
-ALL COMMANDS
-${COMMANDS.join('  ')}
-
-SHORTCUTS: Tab autocomplete | Up/Down history | Ctrl+L clear | Ctrl+C cancel
-`;
+const HELP = (
+  <div className="terminal-guide">
+    <p><strong>COOL STUFF</strong></p>
+    <CommandExamples help rows={[
+      ['projects', 'Browse project files'],
+      ['open <project>', 'Select project'],
+      ['code <project>', 'Open source sandbox'],
+      ['demo <project>', 'Run or open demo'],
+      ['run flux', 'Pipeline trace'],
+      ['run cortex', 'Backend validation trace'],
+      ['run recruit', 'Application pipeline trace'],
+      ['neofetch', 'System info'],
+      ['theme <name>', 'Switch theme'],
+      ['git log', 'GitHub activity'],
+    ]} />
+    <p><strong>NAVIGATE</strong><br />ls / cd / cat / pwd / tree</p>
+    <p><strong>PORTFOLIO</strong><br />whoami  contact  resume  skills</p>
+    <p><strong>ALL COMMANDS</strong><br />{COMMANDS.join('  ')}</p>
+    <p><strong>SHORTCUTS:</strong> Tab autocomplete | Up/Down history | Ctrl+L clear | Ctrl+C cancel</p>
+  </div>
+);
 
 const themes = ['default', 'dracula', 'gruvbox', 'solarized'];
 const demoTargets = projects.filter(p => p.terminalDemo).map(p => p.id);
@@ -130,7 +152,7 @@ interface TerminalViewProps {
 export default function TerminalView({ onClose, initialCommand }: TerminalViewProps) {
   const [lines, setLines] = useState<TerminalLine[]>([
     { type: 'ascii', content: ASCII_NAME },
-    { type: 'output', content: WELCOME_TEXT }
+    { type: 'output', content: WELCOME }
   ]);
   const [currentInput, setCurrentInput] = useState('');
   const [currentDir, setCurrentDir] = useState<string[]>([]);
@@ -391,7 +413,7 @@ export default function TerminalView({ onClose, initialCommand }: TerminalViewPr
   const currentPath = ['~', ...currentDir].join('/');
   const prompt = `visitor@${profile.host}:${currentPath}$ `;
 
-  const addLine = (type: TerminalLine['type'], content: string) => {
+  const addLine = (type: TerminalLine['type'], content: TerminalLine['content']) => {
     setLines(prev => [...prev, { type, content }]);
   };
 
@@ -530,7 +552,7 @@ Use: open <project>, cat projects/<project>.md, code <project>, demo <project>`)
 
     switch (cmd) {
       case 'help':
-        addLine('output', HELP_TEXT);
+        addLine('output', HELP);
         break;
 
       case 'clear':
@@ -1128,7 +1150,7 @@ nothing to commit, working tree clean
               aria-label="Toggle fullscreen"
             />
           </div>
-          <h1 className="terminal-title">visitor@{profile.host} — terminal</h1>
+          <h1 className="terminal-title"><span className="terminal-host">visitor@{profile.host} — </span>terminal</h1>
         </div>
 
         <div className="terminal-workspace">
@@ -1148,8 +1170,8 @@ nothing to commit, working tree clean
                       aria-hidden={line.content === ASCII_NAME || undefined}
                       className={`terminal-line ${line.content === ASCII_NAME ? 'terminal-ascii' : ''} ${line.type === 'error' ? 'term-error' : ''} ${line.type === 'success' ? 'term-success' : ''} ${line.type === 'ascii' ? 'term-accent' : ''}`}
                     >
-                      {line.type === 'ascii' ? line.content : linkifyText(line.content)}
-                      {line.resumeDownload && (
+                      {typeof line.content === 'string' && line.type !== 'ascii' ? linkifyText(line.content) : line.content}
+                      {line.resumeDownload && typeof line.content === 'string' && (
                         <a
                           className="terminal-link"
                           download="Owen_Fisher_Resume.txt"
@@ -1164,8 +1186,8 @@ nothing to commit, working tree clean
 
                 <div className="terminal-input-line">
                   <span className="terminal-prompt">visitor</span>
-                  <span className="terminal-separator">@</span>
-                  <span className="terminal-path">{profile.host}</span>
+                  <span className="terminal-separator terminal-host">@</span>
+                  <span className="terminal-path terminal-host">{profile.host}</span>
                   <span className="terminal-separator">:</span>
                   <span className="terminal-path">{currentPath}</span>
                   <span className="terminal-separator">$ </span>
