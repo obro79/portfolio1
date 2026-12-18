@@ -196,6 +196,10 @@ test('shell paths, completion, history, project links and résumé stay usable',
     await input.fill(value);
     await input.press('Enter');
   }
+  await enter('asdfasd');
+  await expect(last).toContainText('command not found');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveCSS('box-shadow', 'none');
   await enter('cd projects');
   await input.fill('cat /abo');
   await input.press('Tab');

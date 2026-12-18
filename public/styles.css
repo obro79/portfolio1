@@ -566,8 +566,9 @@ img { display: block; max-width: 100%; }
   caret-color: var(--accent);
 }
 
-.terminal-input:focus-visible {
-  box-shadow: 0 1px var(--accent);
+.terminal-separator:has(+ .terminal-input:focus-visible) {
+  color: var(--accent);
+  font-weight: 700;
 }
 
 /* Terminal output formatting */
